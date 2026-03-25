@@ -78,6 +78,8 @@ bool ParseSaveTitle(const picojson::object& object, SaveTitleRecord& title) {
     title.titleId = ToLowerAscii(GetString(object, "titleId"));
     title.name = GetString(object, "name");
     title.categories = GetStringArray(object, "categories");
+    title.variantCount = static_cast<int>(GetUint64(object, "variantCount"));
+    title.variantLabels = GetStringArray(object, "variantLabels");
 
     const auto variantsIt = object.find("variants");
     if (variantsIt != object.end() && variantsIt->second.is<picojson::array>()) {
@@ -92,7 +94,17 @@ bool ParseSaveTitle(const picojson::object& object, SaveTitleRecord& title) {
         }
     }
 
-    return !title.titleId.empty() && !title.variants.empty();
+    if (title.variantLabels.empty() && !title.variants.empty()) {
+        for (const SaveVariantRecord& variant : title.variants) {
+            if (!variant.label.empty()) {
+                title.variantLabels.push_back(variant.label);
+            }
+        }
+    }
+    if (title.variantCount <= 0 && !title.variants.empty()) {
+        title.variantCount = static_cast<int>(title.variants.size());
+    }
+    return !title.titleId.empty() && (title.variantCount > 0 || !title.variants.empty());
 }
 
 }  // namespace

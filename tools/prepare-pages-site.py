@@ -10,6 +10,7 @@ DIST_INDEX = ROOT / "dist" / "index.json"
 DIST_CHEATS_INDEX = ROOT / "dist" / "cheats-index.json"
 DIST_CHEATS_SUMMARY = ROOT / "dist" / "cheats-summary.json"
 DIST_SAVES_INDEX = ROOT / "dist" / "saves-index.json"
+DIST_SAVES_SUMMARY = ROOT / "dist" / "saves-summary.json"
 DIST_CHEATS_DIR = ROOT / "dist" / "cheats"
 DIST_SAVE_PACKS_DIR = ROOT / "dist" / "save-packs"
 DIST_CHEATS_PACK = ROOT / "dist" / "cheats-pack.zip"
@@ -23,6 +24,7 @@ SITE_INDEX_JSON = SITE_DIR / "index.json"
 SITE_CHEATS_INDEX_JSON = SITE_DIR / "cheats-index.json"
 SITE_CHEATS_SUMMARY_JSON = SITE_DIR / "cheats-summary.json"
 SITE_SAVES_INDEX_JSON = SITE_DIR / "saves-index.json"
+SITE_SAVES_SUMMARY_JSON = SITE_DIR / "saves-summary.json"
 SITE_INDEX_HTML = SITE_DIR / "index.html"
 SITE_NOJEKYLL = SITE_DIR / ".nojekyll"
 SITE_CNAME = SITE_DIR / "CNAME"
@@ -175,6 +177,8 @@ def main() -> int:
         SITE_CHEATS_SUMMARY_JSON.write_text(DIST_CHEATS_SUMMARY.read_text(encoding="utf-8"), encoding="utf-8")
     if DIST_SAVES_INDEX.exists():
         SITE_SAVES_INDEX_JSON.write_text(DIST_SAVES_INDEX.read_text(encoding="utf-8"), encoding="utf-8")
+    if DIST_SAVES_SUMMARY.exists():
+        SITE_SAVES_SUMMARY_JSON.write_text(DIST_SAVES_SUMMARY.read_text(encoding="utf-8"), encoding="utf-8")
     SITE_INDEX_HTML.write_text(build_html(index_data), encoding="utf-8")
     SITE_NOJEKYLL.write_text("", encoding="utf-8")
 

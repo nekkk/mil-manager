@@ -23,6 +23,7 @@ SAVES_SOURCES_PATH = SOURCE_DIR / "saves-sources.json"
 DIST_DIR = ROOT / "dist"
 DIST_SAVE_PACKS_DIR = DIST_DIR / "save-packs"
 DIST_SAVES_INDEX_PATH = DIST_DIR / "saves-index.json"
+DIST_SAVES_SUMMARY_PATH = DIST_DIR / "saves-summary.json"
 CACHE_DIR = ROOT / ".cache" / "saves"
 HTTP_CACHE_DIR = CACHE_DIR / "http"
 TITLEDB_NAME_SOURCES = {
@@ -630,19 +631,37 @@ def build_pack_and_index(variants: list[MergedSaveVariant], public_base_url: str
         )
 
     output_titles = []
+    output_summaries = []
     for title_id in sorted(titles.keys()):
         bucket = titles[title_id]
         bucket["variants"].sort(key=lambda item: (item["label"].lower(), item["id"]))
-        output_titles.append(
+        title_payload = {
+            "titleId": bucket["titleId"],
+            "name": bucket["name"],
+            "categories": sorted(bucket["categories"]),
+            "variants": bucket["variants"],
+        }
+        output_titles.append(title_payload)
+        detail_path = DIST_SAVE_PACKS_DIR / bucket["titleId"] / "index.json"
+        detail_path.parent.mkdir(parents=True, exist_ok=True)
+        detail_payload = {
+            "schemaVersion": "1.0",
+            "generatedAt": now_utc_iso(),
+            "generator": "MILSaveGamesAggregator",
+            "titles": [title_payload],
+        }
+        detail_path.write_text(json.dumps(detail_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        output_summaries.append(
             {
                 "titleId": bucket["titleId"],
                 "name": bucket["name"],
                 "categories": sorted(bucket["categories"]),
-                "variants": bucket["variants"],
+                "variantCount": len(bucket["variants"]),
+                "variantLabels": [variant["label"] for variant in bucket["variants"] if variant.get("label")],
             }
         )
 
-    return {"titles": output_titles}
+    return {"titles": output_titles, "summaries": output_summaries}
 
 
 def main() -> int:
@@ -675,6 +694,15 @@ def main() -> int:
 
     DIST_SAVES_INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
     DIST_SAVES_INDEX_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    summary_payload = {
+        "schemaVersion": "1.0",
+        "generatedAt": now_utc_iso(),
+        "generator": "MILSaveGamesAggregator",
+        "catalogRevision": str(metadata.get("catalogRevision") or ""),
+        "titles": built["summaries"],
+    }
+    DIST_SAVES_SUMMARY_PATH.write_text(json.dumps(summary_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"Saves index gerado com {len(built['titles'])} titulos.")
     print(f"Saida principal: {DIST_SAVES_INDEX_PATH}")

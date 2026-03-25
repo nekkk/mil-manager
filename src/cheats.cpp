@@ -92,6 +92,14 @@ bool ParseCheatBuild(const picojson::object& object, CheatBuildRecord& build) {
 bool ParseCheatTitle(const picojson::object& object, CheatTitleRecord& title) {
     title.titleId = ToLowerAscii(GetString(object, "titleId"));
     title.name = GetString(object, "name");
+    title.categories = GetStringArray(object, "categories");
+    title.sources = GetStringArray(object, "sources");
+    title.buildCount = GetInt(object, "buildCount");
+    title.cheatCount = GetInt(object, "cheatCount");
+    title.buildIds = GetStringArray(object, "buildIds");
+    for (std::string& buildId : title.buildIds) {
+        buildId = ToLowerAscii(buildId);
+    }
     const auto buildsIt = object.find("builds");
     if (buildsIt != object.end() && buildsIt->second.is<picojson::array>()) {
         for (const auto& item : buildsIt->second.get<picojson::array>()) {
@@ -104,7 +112,16 @@ bool ParseCheatTitle(const picojson::object& object, CheatTitleRecord& title) {
             }
         }
     }
-    return !title.titleId.empty() && !title.builds.empty();
+    title.hasBuildDetails = !title.builds.empty();
+    if (title.buildIds.empty() && title.hasBuildDetails) {
+        for (const CheatBuildRecord& build : title.builds) {
+            title.buildIds.push_back(build.buildId);
+        }
+    }
+    if (title.buildCount <= 0 && title.hasBuildDetails) {
+        title.buildCount = static_cast<int>(title.builds.size());
+    }
+    return !title.titleId.empty() && (title.hasBuildDetails || title.buildCount > 0);
 }
 
 }  // namespace

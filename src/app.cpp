@@ -210,6 +210,20 @@ bool ParsePackManifestJson(const std::string& json, PackManifestInfo& manifest) 
     return true;
 }
 
+std::string ParentDirectory(std::string path) {
+    while (!path.empty() && path.back() == '/') {
+        path.pop_back();
+    }
+    const std::size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) {
+        return {};
+    }
+    if (slash == 0) {
+        return path.substr(0, 1);
+    }
+    return path.substr(0, slash);
+}
+
 bool LoadPackManifestFromFile(const std::string& path, PackManifestInfo& manifest) {
     const std::string json = ReadTextFile(path);
     return !json.empty() && ParsePackManifestJson(json, manifest);
@@ -433,9 +447,11 @@ bool EnsureCheatsIndexReady(AppState& state, bool forceRemoteRefresh = false, bo
 void RefreshDerivedCheatEntries(AppState& state);
 void FilterCheatsIndexToDetectedTitles(AppState& state);
 bool EntryUsesCheatsIndex(const AppState& state, const CatalogEntry& entry);
+bool EnsureCheatBuildDetailsReady(AppState& state, const std::string& titleId, bool allowRemoteDownload);
 bool EnsureSavesIndexReady(AppState& state, bool forceRemoteRefresh = false, bool allowRyujinxRemote = false);
 void RefreshDerivedSaveEntries(AppState& state);
 bool EntryUsesSavesIndex(const AppState& state, const CatalogEntry& entry);
+bool EnsureSaveVariantDetailsReady(AppState& state, const std::string& titleId, bool allowRemoteDownload);
 const char* UiText(const AppState& state, const char* ptBr, const char* enUs);
 bool UseEnglish(const AppState& state);
 const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std::string& titleId);
@@ -569,7 +585,11 @@ constexpr const char* kCheatPackRootDir = "sdmc:/switch/mil_manager/cache/cheat-
 constexpr const char* kCheatPackRevisionPath = "sdmc:/switch/mil_manager/cache/cheat-pack-revision.txt";
 constexpr const char* kCheatPackZipPath = "sdmc:/switch/mil_manager/cache/cheats-pack.zip";
 constexpr const char* kCheatsIndexTempPath = "sdmc:/switch/mil_manager/cache/cheats-index.json.tmp";
+constexpr const char* kCheatsSummaryTempPath = "sdmc:/switch/mil_manager/cache/cheats-summary.json.tmp";
 constexpr const char* kSavesIndexTempPath = "sdmc:/switch/mil_manager/cache/saves-index.json.tmp";
+constexpr const char* kSavesSummaryTempPath = "sdmc:/switch/mil_manager/cache/saves-summary.json.tmp";
+constexpr const char* kCheatDetailCacheRootDir = "sdmc:/switch/mil_manager/cache/cheats";
+constexpr const char* kSaveDetailCacheRootDir = "sdmc:/switch/mil_manager/cache/save-packs";
 
 constexpr int kDetailsX = 878;
 constexpr int kDetailsY = 28;
@@ -809,8 +829,22 @@ bool EntryMatchesSearch(const AppState& state, const CatalogEntry& entry) {
     if (entry.section == ContentSection::Cheats) {
         const CheatTitleRecord* cheatTitle = FindCheatTitleRecord(state.cheatsIndex, entry.titleId);
         if (cheatTitle != nullptr) {
+            for (const std::string& buildId : cheatTitle->buildIds) {
+                if (ToLowerAscii(buildId).find(query) != std::string::npos) {
+                    return true;
+                }
+            }
             for (const CheatBuildRecord& build : cheatTitle->builds) {
                 if (ToLowerAscii(build.buildId).find(query) != std::string::npos) {
+                    return true;
+                }
+            }
+        }
+    } else if (entry.section == ContentSection::SaveGames) {
+        const SaveTitleRecord* saveTitle = FindSaveTitleRecord(state.savesIndex, entry.titleId);
+        if (saveTitle != nullptr) {
+            for (const std::string& label : saveTitle->variantLabels) {
+                if (ToLowerAscii(label).find(query) != std::string::npos) {
                     return true;
                 }
             }
@@ -1267,7 +1301,12 @@ bool EnsureThumbPackCache(const CatalogIndex& catalog,
     }
 
     std::vector<std::string> extractedFiles;
-    if (!ExtractZipToDirectory(kThumbPackZipPath, packDir, &extractedFiles, error)) {
+    if (!ExtractZipToDirectory(kThumbPackZipPath,
+                               packDir,
+                               &extractedFiles,
+                               error,
+                               progressContext != nullptr ? UpdateUiDownloadProgress : nullptr,
+                               progressContext)) {
         remove(kThumbPackZipPath);
         return false;
     }
@@ -1338,8 +1377,6 @@ bool EnsureCheatPackCache(const CheatsIndex& index,
     options.allowResume = false;
     options.progressCallback = progressContext != nullptr ? UpdateUiDownloadProgress : nullptr;
     options.progressUserData = progressContext;
-    options.progressCallback = progressContext != nullptr ? UpdateUiDownloadProgress : nullptr;
-    options.progressUserData = progressContext;
 
     std::size_t downloadedBytes = 0;
     if (!HttpDownloadToFileWithOptions(index.cheatsPackUrl, kCheatPackZipPath, options, &downloadedBytes, error) ||
@@ -1361,7 +1398,12 @@ bool EnsureCheatPackCache(const CheatsIndex& index,
     }
 
     std::vector<std::string> extractedFiles;
-    if (!ExtractZipToDirectory(kCheatPackZipPath, packDir, &extractedFiles, error)) {
+    if (!ExtractZipToDirectory(kCheatPackZipPath,
+                               packDir,
+                               &extractedFiles,
+                               error,
+                               progressContext != nullptr ? UpdateUiDownloadProgress : nullptr,
+                               progressContext)) {
         remove(kCheatPackZipPath);
         return false;
     }
@@ -1519,9 +1561,6 @@ void PrefetchVisibleThumbnail(AppState& state, const std::vector<const CatalogEn
     }
 
     const bool emulator = GetRuntimeEnvironment() == RuntimeEnvironment::Emulator;
-    if (emulator) {
-        return;
-    }
     const std::size_t clampedSelection = std::min(state.selection, items.size() - 1);
     if (state.thumbnailSelectionSection != state.section || state.thumbnailSelectionAnchor != clampedSelection) {
         state.thumbnailSelectionSection = state.section;
@@ -1756,6 +1795,24 @@ std::string DeriveCheatsIndexLocation(const std::string& catalogSource) {
     return {};
 }
 
+std::string DeriveCheatsSummaryLocation(const std::string& catalogSource) {
+    if (catalogSource.empty()) {
+        return {};
+    }
+    if (catalogSource == kSwitchLocalIndexPath) {
+        return kSwitchLocalCheatsSummaryPath;
+    }
+    if (catalogSource == kCatalogCachePath) {
+        return kCheatsSummaryCachePath;
+    }
+    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
+        catalogSource.size() >= 10 &&
+        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
+        return catalogSource.substr(0, catalogSource.size() - 10) + "cheats-summary.json";
+    }
+    return {};
+}
+
 std::string DeriveCheatsPackLocation(const std::string& cheatsIndexSource) {
     if (cheatsIndexSource.empty()) {
         return {};
@@ -1785,6 +1842,68 @@ std::string DeriveSavesIndexLocation(const std::string& catalogSource) {
         catalogSource.size() >= 10 &&
         catalogSource.substr(catalogSource.size() - 10) == "index.json") {
         return catalogSource.substr(0, catalogSource.size() - 10) + "saves-index.json";
+    }
+    return {};
+}
+
+std::string DeriveSavesSummaryLocation(const std::string& catalogSource) {
+    if (catalogSource.empty()) {
+        return {};
+    }
+    if (catalogSource == kSwitchLocalIndexPath) {
+        return kSwitchLocalSavesSummaryPath;
+    }
+    if (catalogSource == kCatalogCachePath) {
+        return kSavesSummaryCachePath;
+    }
+    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
+        catalogSource.size() >= 10 &&
+        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
+        return catalogSource.substr(0, catalogSource.size() - 10) + "saves-summary.json";
+    }
+    return {};
+}
+
+std::string CheatTitleDetailCachePath(const std::string& titleId) {
+    return std::string(kCacheDir) + "/cheats/" + ToLowerAscii(titleId) + "/index.json";
+}
+
+std::string SaveTitleDetailCachePath(const std::string& titleId) {
+    return std::string(kCacheDir) + "/save-packs/" + ToLowerAscii(titleId) + "/index.json";
+}
+
+std::string DeriveCheatTitleDetailLocation(const std::string& source, const std::string& titleId) {
+    if (source.empty()) {
+        return {};
+    }
+    const std::string normalizedTitleId = ToLowerAscii(titleId);
+    if (source == kSwitchLocalCheatsSummaryPath || source == kSwitchLocalCheatsIndexPath ||
+        source == kCheatsSummaryCachePath || source == kCheatsIndexCachePath) {
+        return CheatTitleDetailCachePath(normalizedTitleId);
+    }
+    if ((source.rfind("http://", 0) == 0 || source.rfind("https://", 0) == 0)) {
+        const std::size_t slash = source.find_last_of('/');
+        if (slash != std::string::npos) {
+            return source.substr(0, slash + 1) + "cheats/" + normalizedTitleId + "/index.json";
+        }
+    }
+    return {};
+}
+
+std::string DeriveSaveTitleDetailLocation(const std::string& source, const std::string& titleId) {
+    if (source.empty()) {
+        return {};
+    }
+    const std::string normalizedTitleId = ToLowerAscii(titleId);
+    if (source == kSwitchLocalSavesSummaryPath || source == kSwitchLocalSavesIndexPath ||
+        source == kSavesSummaryCachePath || source == kSavesIndexCachePath) {
+        return SaveTitleDetailCachePath(normalizedTitleId);
+    }
+    if ((source.rfind("http://", 0) == 0 || source.rfind("https://", 0) == 0)) {
+        const std::size_t slash = source.find_last_of('/');
+        if (slash != std::string::npos) {
+            return source.substr(0, slash + 1) + "save-packs/" + normalizedTitleId + "/index.json";
+        }
     }
     return {};
 }
@@ -1820,16 +1939,291 @@ void ApplyCheatPackDefaults(CheatsIndex& index, const std::string& cheatsIndexSo
     }
 }
 
+CheatTitleRecord* FindMutableCheatTitleRecord(CheatsIndex& index, const std::string& titleId) {
+    const std::string normalized = ToLowerAscii(titleId);
+    for (CheatTitleRecord& title : index.titles) {
+        if (ToLowerAscii(title.titleId) == normalized) {
+            return &title;
+        }
+    }
+    return nullptr;
+}
+
+SaveTitleRecord* FindMutableSaveTitleRecord(SavesIndex& index, const std::string& titleId) {
+    const std::string normalized = ToLowerAscii(titleId);
+    for (SaveTitleRecord& title : index.titles) {
+        if (ToLowerAscii(title.titleId) == normalized) {
+            return &title;
+        }
+    }
+    return nullptr;
+}
+
+void MergeCheatTitleDetail(CheatsIndex& index, CheatTitleRecord detail) {
+    CheatTitleRecord* existing = FindMutableCheatTitleRecord(index, detail.titleId);
+    if (existing == nullptr) {
+        index.titles.push_back(std::move(detail));
+        return;
+    }
+
+    if (existing->name.empty()) {
+        existing->name = detail.name;
+    }
+    for (const std::string& category : detail.categories) {
+        AppendUniqueString(existing->categories, category);
+    }
+    for (const std::string& source : detail.sources) {
+        AppendUniqueString(existing->sources, source);
+    }
+    for (const std::string& buildId : detail.buildIds) {
+        AppendUniqueString(existing->buildIds, buildId);
+    }
+    existing->buildCount = std::max(existing->buildCount, detail.buildCount);
+    existing->cheatCount = std::max(existing->cheatCount, detail.cheatCount);
+    if (!detail.builds.empty()) {
+        existing->builds = std::move(detail.builds);
+        existing->hasBuildDetails = true;
+    }
+}
+
+void MergeSaveTitleDetail(SavesIndex& index, SaveTitleRecord detail) {
+    SaveTitleRecord* existing = FindMutableSaveTitleRecord(index, detail.titleId);
+    if (existing == nullptr) {
+        index.titles.push_back(std::move(detail));
+        return;
+    }
+
+    if (existing->name.empty()) {
+        existing->name = detail.name;
+    }
+    for (const std::string& category : detail.categories) {
+        AppendUniqueString(existing->categories, category);
+    }
+    for (const std::string& label : detail.variantLabels) {
+        AppendUniqueString(existing->variantLabels, label);
+    }
+    existing->variantCount = std::max(existing->variantCount, detail.variantCount);
+    if (!detail.variants.empty()) {
+        existing->variants = std::move(detail.variants);
+    }
+}
+
+bool LoadCheatTitleDetailIntoState(AppState& state,
+                                   const std::string& source,
+                                   const std::string& titleId,
+                                   bool allowRemoteDownload) {
+    auto mergeFromFile = [&](const std::string& path) {
+        CheatsIndex detailIndex;
+        std::string error;
+        if (!LoadCheatsIndexFromFile(path, detailIndex, error)) {
+            return false;
+        }
+        const CheatTitleRecord* detail = FindCheatTitleRecord(detailIndex, titleId);
+        if (detail == nullptr || detail->builds.empty()) {
+            return false;
+        }
+        ApplyCheatPackDefaults(detailIndex, path);
+        if (state.cheatsIndex.cheatsPackRevision.empty()) {
+            state.cheatsIndex.cheatsPackRevision = detailIndex.cheatsPackRevision;
+        }
+        if (state.cheatsIndex.cheatsPackUrl.empty()) {
+            state.cheatsIndex.cheatsPackUrl = detailIndex.cheatsPackUrl;
+        }
+        if (state.cheatsIndex.cheatsPackSha256.empty()) {
+            state.cheatsIndex.cheatsPackSha256 = detailIndex.cheatsPackSha256;
+        }
+        MergeCheatTitleDetail(state.cheatsIndex, *detail);
+        RefreshDerivedCheatEntries(state);
+        return true;
+    };
+
+    std::vector<std::string> candidates;
+    auto appendCandidate = [&](const std::string& candidate) {
+        if (candidate.empty()) {
+            return;
+        }
+        if (std::find(candidates.begin(), candidates.end(), candidate) == candidates.end()) {
+            candidates.push_back(candidate);
+        }
+    };
+
+    appendCandidate(CheatTitleDetailCachePath(titleId));
+    appendCandidate(DeriveCheatTitleDetailLocation(source, titleId));
+    appendCandidate(DeriveCheatTitleDetailLocation(state.activeCatalogSource, titleId));
+    for (const std::string& catalogUrl : state.config.catalogUrls) {
+        appendCandidate(DeriveCheatTitleDetailLocation(catalogUrl, titleId));
+    }
+
+    for (const std::string& candidate : candidates) {
+        if (candidate.rfind("http://", 0) == 0 || candidate.rfind("https://", 0) == 0) {
+            continue;
+        }
+        if (FileHasContent(candidate) && mergeFromFile(candidate)) {
+            return true;
+        }
+    }
+
+    if (!allowRemoteDownload) {
+        return false;
+    }
+
+    EnsureDirectory(kCheatDetailCacheRootDir);
+    const std::string cachePath = CheatTitleDetailCachePath(titleId);
+    const std::string cacheDir = ParentDirectory(cachePath);
+    EnsureDirectory(cacheDir);
+    const std::string tempPath = cachePath + ".tmp";
+
+    for (const std::string& candidate : candidates) {
+        if (candidate.rfind("http://", 0) != 0 && candidate.rfind("https://", 0) != 0) {
+            continue;
+        }
+
+        HttpDownloadOptions options;
+        options.connectTimeoutMs = 6000;
+        options.requestTimeoutMs = 60000;
+        options.retryCount = 2;
+        options.probeDownloadInfo = false;
+        options.allowResume = false;
+        UiDownloadProgressContext detailProgress{
+            &state,
+            UiText(state, u8"Carregando trapaças", "Loading cheats"),
+            u8"Baixando detalhes da trapaça...",
+            "Downloading cheat details...",
+            45,
+            35};
+        options.progressCallback = UpdateUiDownloadProgress;
+        options.progressUserData = &detailProgress;
+
+        std::string error;
+        std::size_t downloadedBytes = 0;
+        if (!HttpDownloadToFileWithOptions(candidate, tempPath, options, &downloadedBytes, error) ||
+            downloadedBytes == 0) {
+            remove(tempPath.c_str());
+            continue;
+        }
+
+        if (!mergeFromFile(tempPath)) {
+            remove(tempPath.c_str());
+            continue;
+        }
+
+        remove(cachePath.c_str());
+        std::rename(tempPath.c_str(), cachePath.c_str());
+        return true;
+    }
+
+    return false;
+}
+
+bool LoadSaveTitleDetailIntoState(AppState& state,
+                                  const std::string& source,
+                                  const std::string& titleId,
+                                  bool allowRemoteDownload) {
+    auto mergeFromFile = [&](const std::string& path) {
+        SavesIndex detailIndex;
+        std::string error;
+        if (!LoadSavesIndexFromFile(path, detailIndex, error)) {
+            return false;
+        }
+        const SaveTitleRecord* detail = FindSaveTitleRecord(detailIndex, titleId);
+        if (detail == nullptr || detail->variants.empty()) {
+            return false;
+        }
+        MergeSaveTitleDetail(state.savesIndex, *detail);
+        state.savesIndexLoaded = true;
+        RefreshDerivedSaveEntries(state);
+        return true;
+    };
+
+    std::vector<std::string> candidates;
+    auto appendCandidate = [&](const std::string& candidate) {
+        if (candidate.empty()) {
+            return;
+        }
+        if (std::find(candidates.begin(), candidates.end(), candidate) == candidates.end()) {
+            candidates.push_back(candidate);
+        }
+    };
+
+    appendCandidate(SaveTitleDetailCachePath(titleId));
+    appendCandidate(DeriveSaveTitleDetailLocation(source, titleId));
+    appendCandidate(DeriveSaveTitleDetailLocation(state.activeCatalogSource, titleId));
+    for (const std::string& catalogUrl : state.config.catalogUrls) {
+        appendCandidate(DeriveSaveTitleDetailLocation(catalogUrl, titleId));
+    }
+
+    for (const std::string& candidate : candidates) {
+        if (candidate.rfind("http://", 0) == 0 || candidate.rfind("https://", 0) == 0) {
+            continue;
+        }
+        if (FileHasContent(candidate) && mergeFromFile(candidate)) {
+            return true;
+        }
+    }
+
+    if (!allowRemoteDownload) {
+        return false;
+    }
+
+    EnsureDirectory(kSaveDetailCacheRootDir);
+    const std::string cachePath = SaveTitleDetailCachePath(titleId);
+    const std::string cacheDir = ParentDirectory(cachePath);
+    EnsureDirectory(cacheDir);
+    const std::string tempPath = cachePath + ".tmp";
+
+    for (const std::string& candidate : candidates) {
+        if (candidate.rfind("http://", 0) != 0 && candidate.rfind("https://", 0) != 0) {
+            continue;
+        }
+
+        HttpDownloadOptions options;
+        options.connectTimeoutMs = 6000;
+        options.requestTimeoutMs = 60000;
+        options.retryCount = 2;
+        options.probeDownloadInfo = false;
+        options.allowResume = false;
+        UiDownloadProgressContext detailProgress{
+            &state,
+            UiText(state, u8"Carregando jogos salvos", "Loading save games"),
+            u8"Baixando detalhes do save...",
+            "Downloading save details...",
+            45,
+            35};
+        options.progressCallback = UpdateUiDownloadProgress;
+        options.progressUserData = &detailProgress;
+
+        std::string error;
+        std::size_t downloadedBytes = 0;
+        if (!HttpDownloadToFileWithOptions(candidate, tempPath, options, &downloadedBytes, error) ||
+            downloadedBytes == 0) {
+            remove(tempPath.c_str());
+            continue;
+        }
+
+        if (!mergeFromFile(tempPath)) {
+            remove(tempPath.c_str());
+            continue;
+        }
+
+        remove(cachePath.c_str());
+        std::rename(tempPath.c_str(), cachePath.c_str());
+        return true;
+    }
+
+    return false;
+}
+
 bool LoadCheatsIndex(AppState& state,
                      bool preferLocalCache = false,
                      bool allowRemote = true,
                      bool allowRemotePackDownload = false,
-                     bool allowRyujinxRemote = false) {
+                     bool allowRyujinxRemote = false,
+                     bool preferSummary = true) {
     EnsureDirectory("sdmc:/switch");
     EnsureDirectory(kConfigRootDir);
     EnsureDirectory(kCacheDir);
 
-    auto tryLoadLocalCheats = [&](const char* path) {
+    auto tryLoadLocalCheats = [&](const char* path, bool fromSummary) {
         std::string localError;
         CheatsIndex localIndex;
         if (!LoadCheatsIndexFromFile(path, localIndex, localError)) {
@@ -1837,8 +2231,10 @@ bool LoadCheatsIndex(AppState& state,
         }
         ApplyCheatPackDefaults(localIndex, path);
         state.cheatsIndex = std::move(localIndex);
-        std::string packError;
-        EnsureCheatPackCache(state.cheatsIndex, packError, false);
+        if (!fromSummary) {
+            std::string packError;
+            EnsureCheatPackCache(state.cheatsIndex, packError, false);
+        }
         state.cheatsIndexFiltered = false;
         FilterCheatsIndexToDetectedTitles(state);
         state.activeCheatsSource = path;
@@ -1847,20 +2243,45 @@ bool LoadCheatsIndex(AppState& state,
     };
 
     const std::string derivedSource = DeriveCheatsIndexLocation(state.activeCatalogSource);
-    if (derivedSource == kSwitchLocalCheatsIndexPath && tryLoadLocalCheats(kSwitchLocalCheatsIndexPath)) {
+    const std::string derivedSummarySource = DeriveCheatsSummaryLocation(state.activeCatalogSource);
+    if (preferSummary && derivedSummarySource == kSwitchLocalCheatsSummaryPath &&
+        tryLoadLocalCheats(kSwitchLocalCheatsSummaryPath, true)) {
         return true;
     }
 
-    if (tryLoadLocalCheats(kSwitchLocalCheatsIndexPath)) {
+    if (!preferSummary && derivedSource == kSwitchLocalCheatsIndexPath &&
+        tryLoadLocalCheats(kSwitchLocalCheatsIndexPath, false)) {
         return true;
     }
 
-    if (preferLocalCache && tryLoadLocalCheats(kCheatsIndexCachePath)) {
+    if (preferSummary && tryLoadLocalCheats(kSwitchLocalCheatsSummaryPath, true)) {
         return true;
+    }
+
+    if (tryLoadLocalCheats(kSwitchLocalCheatsIndexPath, false)) {
+        return true;
+    }
+
+    if (preferLocalCache && preferSummary && tryLoadLocalCheats(kCheatsSummaryCachePath, true)) {
+        return true;
+    }
+
+    if (preferLocalCache && tryLoadLocalCheats(kCheatsIndexCachePath, false)) {
+        return true;
+    }
+
+    if (FileExists(kCheatsSummaryTempPath)) {
+        if (preferSummary && tryLoadLocalCheats(kCheatsSummaryTempPath, true)) {
+            remove(kCheatsSummaryCachePath);
+            std::rename(kCheatsSummaryTempPath, kCheatsSummaryCachePath);
+            state.activeCheatsSource = kCheatsSummaryCachePath;
+            return true;
+        }
+        remove(kCheatsSummaryTempPath);
     }
 
     if (FileExists(kCheatsIndexTempPath)) {
-        if (tryLoadLocalCheats(kCheatsIndexTempPath)) {
+        if (tryLoadLocalCheats(kCheatsIndexTempPath, false)) {
             remove(kCheatsIndexCachePath);
             std::rename(kCheatsIndexTempPath, kCheatsIndexCachePath);
             state.activeCheatsSource = kCheatsIndexCachePath;
@@ -1870,25 +2291,38 @@ bool LoadCheatsIndex(AppState& state,
     }
 
     if (allowRemote && (!IsRyujinxGuestEnvironment() || allowRyujinxRemote)) {
-        std::vector<std::string> remoteSources;
-        auto appendRemoteSource = [&](const std::string& source) {
+        struct RemoteSourceCandidate {
+            std::string source;
+            bool isSummary = false;
+        };
+        std::vector<RemoteSourceCandidate> remoteSources;
+        auto appendRemoteSource = [&](const std::string& source, bool isSummary) {
             if (source.empty()) {
                 return;
             }
             if (source.rfind("http://", 0) != 0 && source.rfind("https://", 0) != 0) {
                 return;
             }
-            if (std::find(remoteSources.begin(), remoteSources.end(), source) == remoteSources.end()) {
-                remoteSources.push_back(source);
+            for (const auto& candidate : remoteSources) {
+                if (candidate.source == source && candidate.isSummary == isSummary) {
+                    return;
+                }
             }
+            remoteSources.push_back({source, isSummary});
         };
 
-        appendRemoteSource(derivedSource);
+        if (preferSummary) {
+            appendRemoteSource(derivedSummarySource, true);
+        }
+        appendRemoteSource(derivedSource, false);
         for (const std::string& catalogUrl : state.config.catalogUrls) {
-            appendRemoteSource(DeriveCheatsIndexLocation(catalogUrl));
+            if (preferSummary) {
+                appendRemoteSource(DeriveCheatsSummaryLocation(catalogUrl), true);
+            }
+            appendRemoteSource(DeriveCheatsIndexLocation(catalogUrl), false);
         }
 
-        for (const std::string& remoteSource : remoteSources) {
+        for (const auto& remoteSource : remoteSources) {
             std::string error;
             HttpDownloadOptions options;
             options.connectTimeoutMs = 6000;
@@ -1906,9 +2340,9 @@ bool LoadCheatsIndex(AppState& state,
             options.progressCallback = UpdateUiDownloadProgress;
             options.progressUserData = &indexProgress;
 
-            const std::string tempPath = kCheatsIndexTempPath;
+            const std::string tempPath = remoteSource.isSummary ? kCheatsSummaryTempPath : kCheatsIndexTempPath;
             std::size_t downloadedBytes = 0;
-            if (!HttpDownloadToFileWithOptions(remoteSource, tempPath, options, &downloadedBytes, error) ||
+            if (!HttpDownloadToFileWithOptions(remoteSource.source, tempPath, options, &downloadedBytes, error) ||
                 downloadedBytes == 0) {
                 remove(tempPath.c_str());
                 continue;
@@ -1921,8 +2355,9 @@ bool LoadCheatsIndex(AppState& state,
                 continue;
             }
 
-            ApplyCheatPackDefaults(remoteIndex, remoteSource);
-            std::string packError;
+            ApplyCheatPackDefaults(remoteIndex, remoteSource.source);
+            if (!remoteSource.isSummary) {
+                std::string packError;
             UiDownloadProgressContext packProgress{
                 &state,
                 UiText(state, u8"Carregando trapaças", "Loading cheats"),
@@ -1930,28 +2365,31 @@ bool LoadCheatsIndex(AppState& state,
                 "Downloading cheats pack...",
                 60,
                 30};
-            EnsureCheatPackCache(remoteIndex,
-                                 packError,
-                                 allowRemotePackDownload || !IsRyujinxGuestEnvironment(),
-                                 &packProgress);
-            const std::string existingCache = ReadTextFile(kCheatsIndexCachePath);
+                EnsureCheatPackCache(remoteIndex, packError, allowRemotePackDownload, &packProgress);
+            }
+            const std::string cachePath = remoteSource.isSummary ? kCheatsSummaryCachePath : kCheatsIndexCachePath;
+            const std::string existingCache = ReadTextFile(cachePath);
             const std::string downloadedCache = ReadTextFile(tempPath);
             if (existingCache != downloadedCache) {
-                remove(kCheatsIndexCachePath);
-                std::rename(tempPath.c_str(), kCheatsIndexCachePath);
+                remove(cachePath.c_str());
+                std::rename(tempPath.c_str(), cachePath.c_str());
             } else {
                 remove(tempPath.c_str());
             }
             state.cheatsIndex = std::move(remoteIndex);
             state.cheatsIndexFiltered = false;
             FilterCheatsIndexToDetectedTitles(state);
-            state.activeCheatsSource = remoteSource;
+            state.activeCheatsSource = remoteSource.source;
             RefreshDerivedCheatEntries(state);
             return true;
         }
     }
 
-    if (tryLoadLocalCheats(kCheatsIndexCachePath)) {
+    if (preferSummary && tryLoadLocalCheats(kCheatsSummaryCachePath, true)) {
+        return true;
+    }
+
+    if (tryLoadLocalCheats(kCheatsIndexCachePath, false)) {
         return true;
     }
 
@@ -1972,7 +2410,7 @@ bool EnsureCheatsIndexReady(AppState& state, bool forceRemoteRefresh, bool allow
                     UiText(state, u8"Carregando trapaças", "Loading cheats"),
                     UiText(state, u8"Atualizando índice e cache de trapaças...", "Updating cheats index and cache..."),
                     25);
-        const bool loaded = LoadCheatsIndex(state, false, true, true, allowRyujinxRemote);
+        const bool loaded = LoadCheatsIndex(state, false, true, false, true, true);
         SetProgress(state,
                     UiText(state, u8"Carregando trapaças", "Loading cheats"),
                     UiText(state, u8"Concluído.", "Done."),
@@ -1983,13 +2421,10 @@ bool EnsureCheatsIndexReady(AppState& state, bool forceRemoteRefresh, bool allow
 
     if (!state.cheatsIndex.titles.empty() || !state.activeCheatsSource.empty()) {
         if (!NormalizeSearchQuery(state.searchQuery).empty() && state.cheatsIndexFiltered) {
-            if (LoadCheatsIndex(state, true, false, false, false)) {
+            if (LoadCheatsIndex(state, true, false, false, false, true)) {
                 return true;
             }
-            if (IsRyujinxGuestEnvironment()) {
-                return false;
-            }
-            return LoadCheatsIndex(state, false, true, false, false);
+            return LoadCheatsIndex(state, false, true, false, true, true);
         }
         return true;
     }
@@ -1998,17 +2433,11 @@ bool EnsureCheatsIndexReady(AppState& state, bool forceRemoteRefresh, bool allow
         return true;
     }
 
-    if (IsRyujinxGuestEnvironment()) {
-        state.statusLine = UseEnglish(state) ? "Use Refresh to download cheats index."
-                                             : u8"Use Atualizar para baixar o índice de trapaças.";
-        return false;
-    }
-
     SetProgress(state,
                 UiText(state, u8"Carregando trapaças", "Loading cheats"),
                 UiText(state, u8"Baixando índice inicial de trapaças...", "Downloading initial cheats index..."),
                 25);
-    const bool loaded = LoadCheatsIndex(state, false, true, false, false);
+    const bool loaded = LoadCheatsIndex(state, false, true, false, true, true);
     SetProgress(state,
                 UiText(state, u8"Carregando trapaças", "Loading cheats"),
                 UiText(state, u8"Concluído.", "Done."),
@@ -2017,10 +2446,39 @@ bool EnsureCheatsIndexReady(AppState& state, bool forceRemoteRefresh, bool allow
     return loaded;
 }
 
+bool EnsureCheatBuildDetailsReady(AppState& state, const std::string& titleId, bool allowRemoteDownload) {
+    const CheatTitleRecord* current = FindCheatTitleRecord(state.cheatsIndex, titleId);
+    if (current != nullptr && !current->builds.empty()) {
+        return true;
+    }
+
+    SetProgress(state,
+                UiText(state, u8"Carregando trapaças", "Loading cheats"),
+                UiText(state, u8"Carregando detalhes de build...", "Loading build details..."),
+                45);
+    const bool loaded = LoadCheatTitleDetailIntoState(state, state.activeCheatsSource, titleId, allowRemoteDownload);
+    if (!loaded) {
+        ClearProgress(state);
+        return false;
+    }
+
+    current = FindCheatTitleRecord(state.cheatsIndex, titleId);
+    if (current == nullptr || current->builds.empty()) {
+        ClearProgress(state);
+        state.statusLine = UiText(state,
+                                  u8"Não foi possível carregar os builds da trapaça selecionada.",
+                                  "Could not load builds for the selected cheat.");
+        return false;
+    }
+    ClearProgress(state);
+    return true;
+}
+
 bool LoadSavesIndex(AppState& state,
                     bool preferLocalCache = false,
                     bool allowRemote = true,
-                    bool allowRyujinxRemote = false) {
+                    bool allowRyujinxRemote = false,
+                    bool preferSummary = true) {
     EnsureDirectory("sdmc:/switch");
     EnsureDirectory(kConfigRootDir);
     EnsureDirectory(kCacheDir);
@@ -2039,14 +2497,38 @@ bool LoadSavesIndex(AppState& state,
     };
 
     const std::string derivedSource = DeriveSavesIndexLocation(state.activeCatalogSource);
-    if (derivedSource == kSwitchLocalSavesIndexPath && tryLoadLocalSaves(kSwitchLocalSavesIndexPath)) {
+    const std::string derivedSummarySource = DeriveSavesSummaryLocation(state.activeCatalogSource);
+
+    if (preferSummary && derivedSummarySource == kSwitchLocalSavesSummaryPath &&
+        tryLoadLocalSaves(kSwitchLocalSavesSummaryPath)) {
+        return true;
+    }
+    if (!preferSummary && derivedSource == kSwitchLocalSavesIndexPath &&
+        tryLoadLocalSaves(kSwitchLocalSavesIndexPath)) {
+        return true;
+    }
+
+    if (preferSummary && tryLoadLocalSaves(kSwitchLocalSavesSummaryPath)) {
         return true;
     }
     if (tryLoadLocalSaves(kSwitchLocalSavesIndexPath)) {
         return true;
     }
+    if (preferLocalCache && preferSummary && tryLoadLocalSaves(kSavesSummaryCachePath)) {
+        return true;
+    }
     if (preferLocalCache && tryLoadLocalSaves(kSavesIndexCachePath)) {
         return true;
+    }
+
+    if (FileExists(kSavesSummaryTempPath)) {
+        if (preferSummary && tryLoadLocalSaves(kSavesSummaryTempPath)) {
+            remove(kSavesSummaryCachePath);
+            std::rename(kSavesSummaryTempPath, kSavesSummaryCachePath);
+            state.activeSavesSource = kSavesSummaryCachePath;
+            return true;
+        }
+        remove(kSavesSummaryTempPath);
     }
 
     if (FileExists(kSavesIndexTempPath)) {
@@ -2060,25 +2542,38 @@ bool LoadSavesIndex(AppState& state,
     }
 
     if (allowRemote && (!IsRyujinxGuestEnvironment() || allowRyujinxRemote)) {
-        std::vector<std::string> remoteSources;
-        auto appendRemoteSource = [&](const std::string& source) {
+        struct RemoteSourceCandidate {
+            std::string source;
+            bool isSummary = false;
+        };
+        std::vector<RemoteSourceCandidate> remoteSources;
+        auto appendRemoteSource = [&](const std::string& source, bool isSummary) {
             if (source.empty()) {
                 return;
             }
             if (source.rfind("http://", 0) != 0 && source.rfind("https://", 0) != 0) {
                 return;
             }
-            if (std::find(remoteSources.begin(), remoteSources.end(), source) == remoteSources.end()) {
-                remoteSources.push_back(source);
+            for (const auto& candidate : remoteSources) {
+                if (candidate.source == source && candidate.isSummary == isSummary) {
+                    return;
+                }
             }
+            remoteSources.push_back({source, isSummary});
         };
 
-        appendRemoteSource(derivedSource);
+        if (preferSummary) {
+            appendRemoteSource(derivedSummarySource, true);
+        }
+        appendRemoteSource(derivedSource, false);
         for (const std::string& catalogUrl : state.config.catalogUrls) {
-            appendRemoteSource(DeriveSavesIndexLocation(catalogUrl));
+            if (preferSummary) {
+                appendRemoteSource(DeriveSavesSummaryLocation(catalogUrl), true);
+            }
+            appendRemoteSource(DeriveSavesIndexLocation(catalogUrl), false);
         }
 
-        for (const std::string& remoteSource : remoteSources) {
+        for (const auto& remoteSource : remoteSources) {
             std::string error;
             HttpDownloadOptions options;
             options.connectTimeoutMs = 6000;
@@ -2096,37 +2591,42 @@ bool LoadSavesIndex(AppState& state,
             options.progressCallback = UpdateUiDownloadProgress;
             options.progressUserData = &indexProgress;
 
+            const std::string tempPath = remoteSource.isSummary ? kSavesSummaryTempPath : kSavesIndexTempPath;
             std::size_t downloadedBytes = 0;
-            if (!HttpDownloadToFileWithOptions(remoteSource, kSavesIndexTempPath, options, &downloadedBytes, error) ||
+            if (!HttpDownloadToFileWithOptions(remoteSource.source, tempPath, options, &downloadedBytes, error) ||
                 downloadedBytes == 0) {
-                remove(kSavesIndexTempPath);
+                remove(tempPath.c_str());
                 continue;
             }
 
             SavesIndex remoteIndex;
             std::string parseError;
-            if (!LoadSavesIndexFromFile(kSavesIndexTempPath, remoteIndex, parseError)) {
-                remove(kSavesIndexTempPath);
+            if (!LoadSavesIndexFromFile(tempPath, remoteIndex, parseError)) {
+                remove(tempPath.c_str());
                 continue;
             }
 
-            const std::string existingCache = ReadTextFile(kSavesIndexCachePath);
-            const std::string downloadedCache = ReadTextFile(kSavesIndexTempPath);
+            const std::string cachePath = remoteSource.isSummary ? kSavesSummaryCachePath : kSavesIndexCachePath;
+            const std::string existingCache = ReadTextFile(cachePath);
+            const std::string downloadedCache = ReadTextFile(tempPath);
             if (existingCache != downloadedCache) {
-                remove(kSavesIndexCachePath);
-                std::rename(kSavesIndexTempPath, kSavesIndexCachePath);
+                remove(cachePath.c_str());
+                std::rename(tempPath.c_str(), cachePath.c_str());
             } else {
-                remove(kSavesIndexTempPath);
+                remove(tempPath.c_str());
             }
 
             state.savesIndex = std::move(remoteIndex);
-            state.activeSavesSource = remoteSource;
+            state.activeSavesSource = remoteSource.source;
             state.savesIndexLoaded = true;
             RefreshDerivedSaveEntries(state);
             return true;
         }
     }
 
+    if (preferSummary && tryLoadLocalSaves(kSavesSummaryCachePath)) {
+        return true;
+    }
     if (tryLoadLocalSaves(kSavesIndexCachePath)) {
         return true;
     }
@@ -2148,7 +2648,7 @@ bool EnsureSavesIndexReady(AppState& state, bool forceRemoteRefresh, bool allowR
                     UiText(state, u8"Carregando saves", "Loading saves"),
                     UiText(state, u8"Atualizando índice e cache de saves...", "Updating saves index and cache..."),
                     25);
-        const bool loaded = LoadSavesIndex(state, false, true, allowRyujinxRemote);
+        const bool loaded = LoadSavesIndex(state, false, true, true, true);
         SetProgress(state,
                     UiText(state, u8"Carregando saves", "Loading saves"),
                     UiText(state, u8"Concluído.", "Done."),
@@ -2158,6 +2658,12 @@ bool EnsureSavesIndexReady(AppState& state, bool forceRemoteRefresh, bool allowR
     }
 
     if (state.savesIndexLoaded || !state.activeSavesSource.empty()) {
+        if (!NormalizeSearchQuery(state.searchQuery).empty()) {
+            if (LoadSavesIndex(state, true, false, false, true)) {
+                return true;
+            }
+            return LoadSavesIndex(state, false, true, true, true);
+        }
         return true;
     }
 
@@ -2165,23 +2671,45 @@ bool EnsureSavesIndexReady(AppState& state, bool forceRemoteRefresh, bool allowR
         return true;
     }
 
-    if (IsRyujinxGuestEnvironment()) {
-        state.statusLine = UseEnglish(state) ? "Use Refresh to download saves index."
-                                             : u8"Use Atualizar para baixar o índice de saves.";
-        return false;
-    }
-
     SetProgress(state,
                 UiText(state, u8"Carregando saves", "Loading saves"),
                 UiText(state, u8"Baixando índice inicial de saves...", "Downloading initial saves index..."),
                 25);
-    const bool loaded = LoadSavesIndex(state, false, true, false);
+    const bool loaded = LoadSavesIndex(state, false, true, true, true);
     SetProgress(state,
                 UiText(state, u8"Carregando saves", "Loading saves"),
                 UiText(state, u8"Concluído.", "Done."),
                 100);
     ClearProgress(state);
     return loaded;
+}
+
+bool EnsureSaveVariantDetailsReady(AppState& state, const std::string& titleId, bool allowRemoteDownload) {
+    const SaveTitleRecord* current = FindSaveTitleRecord(state.savesIndex, titleId);
+    if (current != nullptr && !current->variants.empty()) {
+        return true;
+    }
+
+    SetProgress(state,
+                UiText(state, u8"Carregando saves", "Loading saves"),
+                UiText(state, u8"Carregando variantes do save...", "Loading save variants..."),
+                45);
+    const bool loaded = LoadSaveTitleDetailIntoState(state, state.activeSavesSource, titleId, allowRemoteDownload);
+    if (!loaded) {
+        ClearProgress(state);
+        return false;
+    }
+
+    current = FindSaveTitleRecord(state.savesIndex, titleId);
+    if (current == nullptr || current->variants.empty()) {
+        ClearProgress(state);
+        state.statusLine = UiText(state,
+                                  u8"Não foi possível carregar as variantes do save selecionado.",
+                                  "Could not load variants for the selected save.");
+        return false;
+    }
+    ClearProgress(state);
+    return true;
 }
 
 bool LoadCatalog(AppState& state,
@@ -2267,10 +2795,8 @@ bool LoadCatalog(AppState& state,
             "Downloading thumb pack...",
             55,
             25};
-        EnsureThumbPackCache(state.catalog,
-                             thumbError,
-                             allowRemotePackDownload || !IsRyujinxGuestEnvironment(),
-                             &thumbProgress);
+        const bool allowThumbPackDownload = allowRemotePackDownload && !IsRyujinxGuestEnvironment();
+        EnsureThumbPackCache(state.catalog, thumbError, allowThumbPackDownload, &thumbProgress);
         ClearThumbnailFailures(state);
         state.activeCatalogSource = url;
         RefreshDerivedCheatEntries(state);
@@ -2625,6 +3151,10 @@ const CatalogEntry* FindVisibleEntryById(const AppState& state, const std::strin
     return nullptr;
 }
 
+const CatalogEntry* FindAnyEntryById(const AppState& state, const std::string& entryId) {
+    return FindVisibleEntryById(state, entryId);
+}
+
 const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std::string& titleId) {
     const std::string normalizedTitleId = ToLowerAscii(titleId);
     for (const auto& title : index.titles) {
@@ -2780,6 +3310,9 @@ std::string SummarizeLabelList(const std::vector<std::string>& labels, std::size
 
 std::vector<std::string> CollectCheatCategoriesLocalized(const AppState& state, const CheatTitleRecord& title) {
     std::vector<std::string> labels;
+    for (const auto& category : title.categories) {
+        AppendUniqueString(labels, LocalizedCheatCategoryLabel(state, category));
+    }
     for (const auto& build : title.builds) {
         for (const auto& category : build.categories) {
             AppendUniqueString(labels, LocalizedCheatCategoryLabel(state, category));
@@ -2795,6 +3328,9 @@ std::vector<std::string> CollectCheatCategoriesLocalized(const AppState& state, 
 
 std::vector<std::string> CollectCheatSourcesLocalized(const AppState& state, const CheatTitleRecord& title) {
     std::vector<std::string> labels;
+    for (const auto& source : title.sources) {
+        AppendUniqueString(labels, LocalizedCheatSourceLabel(state, source));
+    }
     for (const auto& build : title.builds) {
         for (const auto& entry : build.entries) {
             if (!entry.primarySource.empty()) {
@@ -2821,6 +3357,10 @@ const CheatBuildRecord* PreferredCheatBuildForDisplay(const AppState& state,
         }
     }
     return &title->builds.front();
+}
+
+std::size_t PublishedCheatBuildCount(const CheatTitleRecord& title) {
+    return title.builds.empty() ? static_cast<std::size_t>(std::max(0, title.buildCount)) : title.builds.size();
 }
 
 std::string CheatBuildCountLabel(const AppState& state, std::size_t buildCount) {
@@ -2872,7 +3412,18 @@ std::string CheatCardSubtitle(const AppState& state, const CatalogEntry& entry, 
         }
     }
 
-    parts.push_back(CheatBuildCountLabel(state, title->builds.size()));
+    if (parts.empty()) {
+        const std::string categoriesSummary = SummarizeLabelList(CollectCheatCategoriesLocalized(state, *title), 2);
+        if (!categoriesSummary.empty()) {
+            parts.push_back(categoriesSummary);
+        }
+        const std::string sourceSummary = SummarizeLabelList(CollectCheatSourcesLocalized(state, *title), 2);
+        if (!sourceSummary.empty()) {
+            parts.push_back(sourceSummary);
+        }
+    }
+
+    parts.push_back(CheatBuildCountLabel(state, PublishedCheatBuildCount(*title)));
     return JoinLabels(parts, " • ");
 }
 
@@ -2893,7 +3444,9 @@ std::string SaveCardSubtitle(const AppState& state, const CatalogEntry& entry) {
             parts.push_back(categorySummary);
         }
     }
-    parts.push_back(SaveVariantCountLabel(state, title->variants.size()));
+    const std::size_t variantCount =
+        title->variants.empty() ? static_cast<std::size_t>(std::max(0, title->variantCount)) : title->variants.size();
+    parts.push_back(SaveVariantCountLabel(state, variantCount));
     return JoinLabels(parts, " • ");
 }
 
@@ -3165,13 +3718,23 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
         "Downloading package...",
         15,
         65};
+    UiDownloadProgressContext extractProgress{
+        &state,
+        UiText(state, u8"Instalando pacote", "Installing package"),
+        u8"Extraindo pacote...",
+        "Extracting package...",
+        80,
+        18};
 
     std::string error;
-    if (InstallPackage(resolvedEntry, installedTitle, newReceipt, error, UpdateUiDownloadProgress, &downloadProgress)) {
-        SetProgress(state,
-                    UiText(state, u8"Instalando pacote", "Installing package"),
-                    UiText(state, u8"Extraindo pacote...", "Extracting package..."),
-                    90);
+    if (InstallPackage(resolvedEntry,
+                       installedTitle,
+                       newReceipt,
+                       error,
+                       UpdateUiDownloadProgress,
+                       &downloadProgress,
+                       UpdateUiDownloadProgress,
+                       &extractProgress)) {
         SetProgress(state,
                     UiText(state, u8"Instalando pacote", "Installing package"),
                     entry.name,
@@ -3220,19 +3783,7 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
     std::string error;
     bool installed = false;
 
-    if (!cheatEntry->relativePath.empty()) {
-        std::string cheatPackError;
-        if (EnsureCheatPackCache(state.cheatsIndex, cheatPackError)) {
-            const std::string packPath = CheatPackPathForEntry(state.cheatsIndex, *cheatEntry);
-            if (FileHasContent(packPath)) {
-                installed = InstallCheatTextFromFile(entry, build.buildId, packPath, installedTitle, newReceipt, error);
-            }
-        } else {
-            error = cheatPackError;
-        }
-    }
-
-    if (!installed && !cheatEntry->downloadUrl.empty() && !IsRyujinxGuestEnvironment()) {
+    if (!cheatEntry->downloadUrl.empty()) {
         installed = InstallCheatText(entry,
                                      build.buildId,
                                      cheatEntry->downloadUrl,
@@ -3243,9 +3794,21 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
                                      &downloadProgress);
     }
 
-    if (!installed && IsRyujinxGuestEnvironment() && error.empty()) {
-        error = UseEnglish(state) ? "Ryujinx requires local synced cheat cache."
-                                  : "Ryujinx requer cache local sincronizado de cheats.";
+    if (!installed && !cheatEntry->relativePath.empty()) {
+        std::string cheatPackError;
+        if (EnsureCheatPackCache(state.cheatsIndex, cheatPackError)) {
+            const std::string packPath = CheatPackPathForEntry(state.cheatsIndex, *cheatEntry);
+            if (FileHasContent(packPath)) {
+                installed = InstallCheatTextFromFile(entry, build.buildId, packPath, installedTitle, newReceipt, error);
+            }
+        } else if (error.empty()) {
+            error = cheatPackError;
+        }
+    }
+
+    if (!installed && error.empty()) {
+        error = UseEnglish(state) ? "Could not resolve a valid cheat source for this build."
+                                  : u8"Não foi possível resolver uma fonte válida de trapaça para este build.";
     }
 
     if (installed) {
@@ -3272,6 +3835,10 @@ bool BeginCheatIndexInstall(AppState& state,
                             bool allowFallbackToAllBuilds) {
     if (!EntryUsesCheatsIndex(state, entry)) {
         return InstallResolvedEntry(state, entry, nullptr);
+    }
+
+    if (!EnsureCheatBuildDetailsReady(state, entry.titleId, true)) {
+        return false;
     }
 
     const CheatTitleRecord* title = FindCheatTitleRecord(state.cheatsIndex, entry.titleId);
@@ -4476,16 +5043,16 @@ void DrawEntryList(gfx::Canvas& canvas,
                                 palette.headerMetaText,
                                 1);
 
-    if (items.empty()) {
-        if (state.section == ContentSection::Cheats) {
-            DrawCheatsEmptyState(canvas, state, x + 18, y + 96, width - 36, height - 114);
-        } else if (state.section == ContentSection::SaveGames) {
-            DrawSaveGamesEmptyState(canvas, state, x + 18, y + 96, width - 36, height - 114);
-        } else {
-            DrawEmptyState(canvas, state, x + 18, y + 96, width - 36, height - 114);
-        }
-        return;
-    }
+      if (items.empty()) {
+          if (state.section == ContentSection::Cheats) {
+              DrawCheatsEmptyState(canvas, state, x + 18, y + 106, width - 36, height - 124);
+          } else if (state.section == ContentSection::SaveGames) {
+              DrawSaveGamesEmptyState(canvas, state, x + 18, y + 106, width - 36, height - 124);
+          } else {
+              DrawEmptyState(canvas, state, x + 18, y + 106, width - 36, height - 124);
+          }
+          return;
+      }
 
     const std::size_t clampedSelection = std::min(state.selection, items.size() - 1);
     const auto window = GetVisibleEntryWindow(items.size(), clampedSelection, height);
@@ -4720,7 +5287,7 @@ void DrawDetails(gfx::Canvas& canvas,
                           x + 20,
                           cursorY,
                           std::string(UiText(state, "Builds publicados: ", "Published builds: ")) +
-                              std::to_string(cheatTitle->builds.size()),
+                              std::to_string(PublishedCheatBuildCount(*cheatTitle)),
                           palette.secondaryText,
                           1);
             cursorY += infoStep;
@@ -4781,7 +5348,9 @@ void DrawDetails(gfx::Canvas& canvas,
                           x + 20,
                           cursorY,
                           std::string(UiText(state, "Variantes publicadas: ", "Published variants: ")) +
-                              std::to_string(saveTitle->variants.size()),
+                              std::to_string(saveTitle->variants.empty()
+                                                 ? static_cast<std::size_t>(std::max(0, saveTitle->variantCount))
+                                                 : saveTitle->variants.size()),
                           palette.secondaryText,
                           1);
             cursorY += infoStep;
@@ -4896,7 +5465,7 @@ void DrawVariantSelectionDialog(gfx::Canvas& canvas, const AppState& state) {
         return;
     }
 
-    const CatalogEntry* entry = FindCatalogEntryById(state.catalog, state.variantSelectEntryId);
+    const CatalogEntry* entry = FindAnyEntryById(state, state.variantSelectEntryId);
     if (entry == nullptr) {
         return;
     }
@@ -5368,12 +5937,15 @@ void HandleSelectionAction(AppState& state) {
         return;
     }
 
-    const CatalogEntry& entry = *items[std::min(state.selection, items.size() - 1)];
+    const CatalogEntry* entry = items[std::min(state.selection, items.size() - 1)];
+    if (entry == nullptr) {
+        return;
+    }
     InstallReceipt receipt;
-    if (FindReceiptForPackage(state.receipts, entry.id, &receipt)) {
+    if (FindReceiptForPackage(state.receipts, entry->id, &receipt)) {
         std::string error;
         if (UninstallPackage(receipt, error)) {
-            state.statusLine = std::string(UseEnglish(state) ? "Package removed: " : "Pacote removido: ") + entry.name;
+            state.statusLine = std::string(UseEnglish(state) ? "Package removed: " : "Pacote removido: ") + entry->name;
             std::string note;
             state.receipts = LoadInstallReceipts(note);
         } else {
@@ -5382,25 +5954,35 @@ void HandleSelectionAction(AppState& state) {
         return;
     }
 
-    const InstalledTitle* installedTitle = FindInstalledTitle(state.installedTitles, entry.titleId);
+    if (entry->section == ContentSection::SaveGames && EntryUsesSavesIndex(state, *entry)) {
+        if (!EnsureSaveVariantDetailsReady(state, entry->titleId, true)) {
+            return;
+        }
+        const CatalogEntry* refreshedEntry = FindVisibleEntryById(state, entry->id);
+        if (refreshedEntry != nullptr) {
+            entry = refreshedEntry;
+        }
+    }
+
+    const InstalledTitle* installedTitle = FindInstalledTitle(state.installedTitles, entry->titleId);
     std::string confirmTitle;
     std::string confirmMessage;
-    if (ShouldConfirmInstall(state, entry, installedTitle, confirmTitle, confirmMessage)) {
-        ShowInstallConfirmation(state, entry, confirmTitle, confirmMessage);
+    if (ShouldConfirmInstall(state, *entry, installedTitle, confirmTitle, confirmMessage)) {
+        ShowInstallConfirmation(state, *entry, confirmTitle, confirmMessage);
         return;
     }
 
-    if (entry.section == ContentSection::Cheats) {
-        BeginCheatIndexInstall(state, entry, installedTitle, false);
+    if (entry->section == ContentSection::Cheats) {
+        BeginCheatIndexInstall(state, *entry, installedTitle, false);
         return;
     }
 
-    if (entry.section == ContentSection::SaveGames) {
-        BeginVariantAwareInstall(state, entry, installedTitle, true);
+    if (entry->section == ContentSection::SaveGames) {
+        BeginVariantAwareInstall(state, *entry, installedTitle, true);
         return;
     }
 
-    BeginVariantAwareInstall(state, entry, installedTitle, false);
+    BeginVariantAwareInstall(state, *entry, installedTitle, false);
 }
 
 void ConfirmPendingInstall(AppState& state) {
@@ -5412,6 +5994,15 @@ void ConfirmPendingInstall(AppState& state) {
     }
 
     ClearInstallConfirmation(state);
+    if (entry->section == ContentSection::SaveGames && EntryUsesSavesIndex(state, *entry)) {
+        if (!EnsureSaveVariantDetailsReady(state, entry->titleId, true)) {
+            return;
+        }
+        const CatalogEntry* refreshedEntry = FindVisibleEntryById(state, entry->id);
+        if (refreshedEntry != nullptr) {
+            entry = refreshedEntry;
+        }
+    }
     const InstalledTitle* installedTitle = FindInstalledTitle(state.installedTitles, entry->titleId);
     if (entry->section == ContentSection::Cheats) {
         BeginCheatIndexInstall(state, *entry, installedTitle, true);
@@ -5421,7 +6012,7 @@ void ConfirmPendingInstall(AppState& state) {
 }
 
 void ConfirmSelectedVariantInstall(AppState& state) {
-    const CatalogEntry* entry = FindCatalogEntryById(state.catalog, state.variantSelectEntryId);
+    const CatalogEntry* entry = FindAnyEntryById(state, state.variantSelectEntryId);
     if (entry == nullptr) {
         ClearVariantSelection(state);
         state.statusLine = UiText(state, "Entrada não encontrada para instalação.", "Entry not found for installation.");
@@ -5506,14 +6097,13 @@ void ActivateTouchTarget(AppState& state, const TouchTarget& target) {
                         UiText(state, u8"Recarregando dados locais...", "Reloading local data..."),
                         10);
             ReloadLocalState(state);
-            const bool allowNetworkRefresh = !IsRyujinxGuestEnvironment();
+            const bool allowNetworkRefresh = true;
+            const bool allowPackRefresh = !IsRyujinxGuestEnvironment();
             SetProgress(state,
                         UiText(state, u8"Atualizando", "Refreshing"),
-                        UiText(state,
-                               allowNetworkRefresh ? u8"Verificando catálogo e cache..." : u8"Usando cache local do catálogo...",
-                               allowNetworkRefresh ? "Checking catalog and cache..." : "Using local catalog cache..."),
+                        UiText(state, u8"Verificando catálogo e cache...", "Checking catalog and cache..."),
                         35);
-            if (LoadCatalog(state, false, allowNetworkRefresh, allowNetworkRefresh, allowNetworkRefresh)) {
+            if (LoadCatalog(state, false, allowNetworkRefresh, allowPackRefresh, true)) {
                 SetProgress(state,
                             UiText(state, u8"Atualizando", "Refreshing"),
                             UiText(state, u8"Lendo títulos instalados...", "Reading installed titles..."),
@@ -5523,18 +6113,18 @@ void ActivateTouchTarget(AppState& state, const TouchTarget& target) {
                     SetProgress(state,
                                 UiText(state, u8"Atualizando", "Refreshing"),
                                 UiText(state,
-                                       allowNetworkRefresh ? u8"Atualizando índice de trapaças..." : u8"Usando índice local de trapaças...",
-                                       allowNetworkRefresh ? "Updating cheats index..." : "Using local cheats index..."),
-                                82);
-                    EnsureCheatsIndexReady(state, allowNetworkRefresh, allowNetworkRefresh);
+                                       u8"Atualizando índice de trapaças...",
+                                       "Updating cheats index..."),
+                                 82);
+                    EnsureCheatsIndexReady(state, allowNetworkRefresh, true);
                 } else if (state.section == ContentSection::SaveGames) {
                     SetProgress(state,
                                 UiText(state, u8"Atualizando", "Refreshing"),
                                 UiText(state,
-                                       allowNetworkRefresh ? u8"Atualizando índice de saves..." : u8"Usando índice local de saves...",
-                                       allowNetworkRefresh ? "Updating saves index..." : "Using local saves index..."),
-                                82);
-                    EnsureSavesIndexReady(state, allowNetworkRefresh, allowNetworkRefresh);
+                                       u8"Atualizando índice de saves...",
+                                       "Updating saves index..."),
+                                 82);
+                    EnsureSavesIndexReady(state, allowNetworkRefresh, true);
                 }
                 state.statusLine = UseEnglish(state) ? "Catalog and title scan updated."
                                                      : "Catálogo e leitura de títulos atualizados.";
@@ -5549,7 +6139,7 @@ void ActivateTouchTarget(AppState& state, const TouchTarget& target) {
                 ReloadLocalState(state);
                 RefreshInstalledTitles(state);
                 if (state.section == ContentSection::Cheats) {
-                    EnsureCheatsIndexReady(state, !IsRyujinxGuestEnvironment());
+                    EnsureCheatsIndexReady(state, true, true);
                 }
             }
             break;
@@ -5833,14 +6423,13 @@ int RunApplication() {
                         UiText(state, u8"Recarregando dados locais...", "Reloading local data..."),
                         10);
             ReloadLocalState(state);
-            const bool allowNetworkRefresh = !IsRyujinxGuestEnvironment();
+            const bool allowNetworkRefresh = true;
+            const bool allowPackRefresh = !IsRyujinxGuestEnvironment();
             SetProgress(state,
                         UiText(state, u8"Atualizando", "Refreshing"),
-                        UiText(state,
-                               allowNetworkRefresh ? u8"Verificando catálogo e cache..." : u8"Usando cache local do catálogo...",
-                               allowNetworkRefresh ? "Checking catalog and cache..." : "Using local catalog cache..."),
+                        UiText(state, u8"Verificando catálogo e cache...", "Checking catalog and cache..."),
                         35);
-            if (LoadCatalog(state, false, allowNetworkRefresh, allowNetworkRefresh, allowNetworkRefresh)) {
+            if (LoadCatalog(state, false, allowNetworkRefresh, allowPackRefresh, true)) {
                 SetProgress(state,
                             UiText(state, u8"Atualizando", "Refreshing"),
                             UiText(state, u8"Lendo títulos instalados...", "Reading installed titles..."),
@@ -5850,18 +6439,18 @@ int RunApplication() {
                     SetProgress(state,
                                 UiText(state, u8"Atualizando", "Refreshing"),
                                 UiText(state,
-                                       allowNetworkRefresh ? u8"Atualizando índice de trapaças..." : u8"Usando índice local de trapaças...",
-                                       allowNetworkRefresh ? "Updating cheats index..." : "Using local cheats index..."),
+                                       u8"Atualizando índice de trapaças...",
+                                       "Updating cheats index..."),
                                 82);
-                    EnsureCheatsIndexReady(state, allowNetworkRefresh, allowNetworkRefresh);
+                    EnsureCheatsIndexReady(state, allowNetworkRefresh, true);
                 } else if (state.section == ContentSection::SaveGames) {
                     SetProgress(state,
                                 UiText(state, u8"Atualizando", "Refreshing"),
                                 UiText(state,
-                                       allowNetworkRefresh ? u8"Atualizando índice de saves..." : u8"Usando índice local de saves...",
-                                       allowNetworkRefresh ? "Updating saves index..." : "Using local saves index..."),
+                                       u8"Atualizando índice de saves...",
+                                       "Updating saves index..."),
                                 82);
-                    EnsureSavesIndexReady(state, allowNetworkRefresh, allowNetworkRefresh);
+                    EnsureSavesIndexReady(state, allowNetworkRefresh, true);
                 }
                 state.statusLine = UseEnglish(state) ? "Catalog and title scan updated."
                                                      : "Catálogo e leitura de títulos atualizados.";

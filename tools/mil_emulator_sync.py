@@ -19,6 +19,8 @@ DEFAULT_SD_SUBDIR = Path("sdcard") / "switch" / "mil_manager" / "cache"
 DEFAULT_CACHE_NAME = "installed-titles-cache.json"
 SUPPORTED_EXTENSIONS = {".nsp", ".pfs0", ".xci", ".nca", ".nro", ".nso"}
 TITLE_ID_PATTERN = re.compile(r"(?i)(?:\[)?([0-9a-f]{16})(?:\])?")
+EDEN_GAME_DIR_PATTERN = re.compile(r"^Paths\\gamedirs\\(\d+)\\path=(.+)$")
+EDEN_UPDATE_PATTERN = re.compile(r"^(?:\[D\]\s*)?Update(?:\s+\(NAND\))?\s*\(([^)]+)\)$", re.IGNORECASE)
 
 
 def now_utc_iso() -> str:
@@ -69,6 +71,10 @@ def detect_version_from_cache(title_dir: Path) -> str:
 
 def load_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def load_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
 
 
 @dataclass
@@ -326,7 +332,178 @@ class RyujinxAdapter(EmulatorAdapter):
 
 class EdenAdapter(EmulatorAdapter):
     name = "eden"
-    implemented = False
+    implemented = True
+
+    def detect_default_root(self) -> Optional[Path]:
+        root = APPDATA / "eden"
+        return root if (root / "config" / "qt-config.ini").exists() else None
+
+    def _load_configured_dirs(self, root: Path) -> List[str]:
+        config_path = root / "config" / "qt-config.ini"
+        if not config_path.exists():
+            return []
+
+        game_dirs: List[tuple[int, str]] = []
+        for line in load_text(config_path).splitlines():
+            match = EDEN_GAME_DIR_PATTERN.match(line.strip())
+            if not match:
+                continue
+            try:
+                index = int(match.group(1))
+            except ValueError:
+                continue
+            value = match.group(2).strip()
+            if value:
+                game_dirs.append((index, value))
+
+        return [path for _, path in sorted(game_dirs, key=lambda item: item[0])]
+
+    def _scan_configured_dirs(self, game_dirs: Sequence[str], extensions: Iterable[str]) -> Dict[str, TitleRecord]:
+        records: Dict[str, TitleRecord] = {}
+        normalized_exts = {ext.lower() for ext in extensions}
+
+        for game_dir in game_dirs:
+            root = Path(game_dir)
+            if not root.exists() or not root.is_dir():
+                continue
+
+            for current_root, _, files in os.walk(root):
+                for file_name in files:
+                    path = Path(current_root) / file_name
+                    if path.suffix.lower() not in normalized_exts:
+                        continue
+
+                    title_ids = extract_title_ids(file_name)
+                    if not title_ids:
+                        continue
+
+                    for raw_title_id in title_ids:
+                        kind = classify_title_id(raw_title_id)
+                        parent_title_id = base_title_id(raw_title_id)
+                        record = records.setdefault(
+                            parent_title_id,
+                            TitleRecord(
+                                titleId=parent_title_id,
+                                baseTitleId=parent_title_id,
+                                emulator=self.name,
+                                source="scan",
+                            ),
+                        )
+                        if not record.fileType:
+                            record.fileType = path.suffix.lower().lstrip(".")
+                        record.merge_path(str(path), kind)
+                        if not record.name and kind == "base":
+                            record.name = guess_name_from_path(str(path))
+
+        return records
+
+    def _detect_version_from_metadata(self, metadata_path: Path) -> str:
+        if not metadata_path.exists():
+            return ""
+
+        preferred: List[str] = []
+        fallback: List[str] = []
+
+        for raw_line in load_text(metadata_path).splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            match = EDEN_UPDATE_PATTERN.match(line)
+            if not match:
+                continue
+            version = match.group(1).strip()
+            if not version:
+                continue
+            if raw_line.lstrip().startswith("[D]"):
+                fallback.append(version)
+            else:
+                preferred.append(version)
+
+        if preferred:
+            return preferred[0]
+        if fallback:
+            return fallback[0]
+        return ""
+
+    def _load_game_cache(self, root: Path) -> Dict[str, TitleRecord]:
+        cache_dir = root / "cache" / "game_list"
+        records: Dict[str, TitleRecord] = {}
+        if not cache_dir.exists():
+            return records
+
+        for metadata_path in sorted(cache_dir.glob("*.pv.txt")):
+            title_id = normalize_title_id(metadata_path.stem.replace(".pv", ""))
+            if not re.fullmatch(r"[0-9A-F]{16}", title_id):
+                continue
+
+            record = TitleRecord(
+                titleId=title_id,
+                baseTitleId=title_id,
+                emulator=self.name,
+                source="game-list-cache",
+            )
+            record.displayVersion = self._detect_version_from_metadata(metadata_path)
+
+            for suffix in (".jpg", ".jpeg", ".png"):
+                image_path = cache_dir / f"{title_id}{suffix}"
+                if image_path.exists():
+                    record.localIconPath = str(image_path)
+                    break
+
+            record.metadataAvailable = bool(record.displayVersion or record.localIconPath)
+            records[title_id] = record
+
+        return records
+
+    def scan(self, root: Optional[Path] = None) -> CachePayload:
+        resolved_root = root or self.detect_default_root()
+        if resolved_root is None:
+            raise FileNotFoundError("Eden root not found. Use --root explicitly.")
+
+        game_dirs = self._load_configured_dirs(resolved_root)
+        discovered = self._scan_configured_dirs(game_dirs, SUPPORTED_EXTENSIONS)
+        cached = self._load_game_cache(resolved_root)
+
+        merged: Dict[str, TitleRecord] = {}
+        for title_id, record in cached.items():
+            merged[title_id] = record
+
+        for title_id, discovered_record in discovered.items():
+            target = merged.setdefault(
+                title_id,
+                TitleRecord(titleId=title_id, baseTitleId=title_id, emulator=self.name, source="scan"),
+            )
+            for path in discovered_record.paths:
+                kind = "base"
+                if path == discovered_record.updatePath:
+                    kind = "update"
+                elif path in discovered_record.dlcPaths:
+                    kind = "dlc"
+                target.merge_path(path, kind)
+            if not target.name and discovered_record.name:
+                target.name = discovered_record.name
+            if not target.fileType and discovered_record.fileType:
+                target.fileType = discovered_record.fileType
+
+        titles = sorted(merged.values(), key=lambda item: (item.name.lower(), item.titleId))
+        for title in titles:
+            title.emulator = self.name
+            title.ensure_name()
+
+        return CachePayload(
+            schemaVersion="2",
+            generatedAt=now_utc_iso(),
+            generator="mil_emulator_sync",
+            environment="emulator",
+            emulator=EmulatorInfo(
+                name=self.name,
+                root=str(resolved_root),
+                configPath=str(resolved_root / "config" / "qt-config.ini"),
+                gamesCachePath=str(resolved_root / "cache" / "game_list"),
+                gameDirs=game_dirs,
+            ),
+            titles=titles,
+        )
 
 
 class YuzuLikeAdapter(EmulatorAdapter):

@@ -583,6 +583,21 @@ def write_dist_outputs(entries: list[MergedCheatEntry], public_base_url: str, ca
                 "builds": builds,
             }
         )
+        detail_payload = {
+            "schemaVersion": "1.0",
+            "generatedAt": now_utc_iso(),
+            "generator": "MILCheatsAggregator",
+            "titles": [
+                {
+                    "titleId": title_bucket["titleId"],
+                    "name": title_bucket["name"],
+                    "builds": builds,
+                }
+            ],
+        }
+        detail_path = DIST_CHEATS_DIR / title_bucket["titleId"] / "index.json"
+        detail_path.parent.mkdir(parents=True, exist_ok=True)
+        detail_path.write_text(json.dumps(detail_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         summaries.append(
             {
                 "titleId": title_bucket["titleId"],
@@ -591,6 +606,7 @@ def write_dist_outputs(entries: list[MergedCheatEntry], public_base_url: str, ca
                 "sources": sorted(title_sources),
                 "buildCount": len(builds),
                 "cheatCount": total_cheat_count,
+                "buildIds": [build["buildId"] for build in builds],
             }
         )
 

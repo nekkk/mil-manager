@@ -112,6 +112,12 @@ struct CheatBuildRecord {
 struct CheatTitleRecord {
     std::string titleId;
     std::string name;
+    std::vector<std::string> categories;
+    std::vector<std::string> sources;
+    int buildCount = 0;
+    int cheatCount = 0;
+    bool hasBuildDetails = false;
+    std::vector<std::string> buildIds;
     std::vector<CheatBuildRecord> builds;
 };
 
@@ -147,6 +153,8 @@ struct SaveTitleRecord {
     std::string titleId;
     std::string name;
     std::vector<std::string> categories;
+    int variantCount = 0;
+    std::vector<std::string> variantLabels;
     std::vector<SaveVariantRecord> variants;
 };
 

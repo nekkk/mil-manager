@@ -207,8 +207,34 @@ std::string ResolveInstallPath(const CatalogEntry& entry, const std::string& rel
     return "sdmc:/atmosphere/contents/" + relativePath;
 }
 
-bool ExtractZip(const CatalogEntry& catalogEntry, const std::string& zipPath, std::vector<std::string>& extractedFiles, std::string& error) {
+bool ExtractZip(const CatalogEntry& catalogEntry,
+                const std::string& zipPath,
+                std::vector<std::string>& extractedFiles,
+                std::string& error,
+                HttpProgressCallback progressCallback,
+                void* progressUserData) {
     extractedFiles.clear();
+
+    std::uint64_t totalBytes = 0;
+    {
+        struct archive* probeReader = archive_read_new();
+        archive_read_support_filter_all(probeReader);
+        archive_read_support_format_zip(probeReader);
+        if (archive_read_open_filename(probeReader, zipPath.c_str(), 10240) == ARCHIVE_OK) {
+            struct archive_entry* probeEntry = nullptr;
+            while (archive_read_next_header(probeReader, &probeEntry) == ARCHIVE_OK) {
+                const la_int64_t entrySize = archive_entry_size(probeEntry);
+                if (entrySize > 0) {
+                    totalBytes += static_cast<std::uint64_t>(entrySize);
+                }
+                archive_read_data_skip(probeReader);
+            }
+        }
+        archive_read_free(probeReader);
+    }
+    if (progressCallback != nullptr) {
+        progressCallback(0, totalBytes, totalBytes > 0, progressUserData);
+    }
 
     struct archive* reader = archive_read_new();
     archive_read_support_filter_all(reader);
@@ -221,6 +247,7 @@ bool ExtractZip(const CatalogEntry& catalogEntry, const std::string& zipPath, st
     }
 
     struct archive_entry* archiveEntry = nullptr;
+    std::uint64_t extractedBytes = 0;
     while (archive_read_next_header(reader, &archiveEntry) == ARCHIVE_OK) {
         const char* rawPath = archive_entry_pathname(archiveEntry);
         const std::string relativePath = rawPath ? SanitizeArchivePath(rawPath) : std::string();
@@ -254,6 +281,10 @@ bool ExtractZip(const CatalogEntry& catalogEntry, const std::string& zipPath, st
                 archive_read_free(reader);
                 return false;
             }
+            extractedBytes += static_cast<std::uint64_t>(size);
+            if (progressCallback != nullptr) {
+                progressCallback(extractedBytes, totalBytes, totalBytes > 0, progressUserData);
+            }
         }
 
         fclose(output);
@@ -261,6 +292,9 @@ bool ExtractZip(const CatalogEntry& catalogEntry, const std::string& zipPath, st
     }
 
     archive_read_free(reader);
+    if (progressCallback != nullptr) {
+        progressCallback(extractedBytes, totalBytes, totalBytes > 0, progressUserData);
+    }
     return true;
 }
 
@@ -269,12 +303,35 @@ bool ExtractZip(const CatalogEntry& catalogEntry, const std::string& zipPath, st
 bool ExtractZipToDirectory(const std::string& zipPath,
                            const std::string& destinationDir,
                            std::vector<std::string>* extractedFiles,
-                           std::string& error) {
+                           std::string& error,
+                           HttpProgressCallback progressCallback,
+                           void* progressUserData) {
     if (extractedFiles != nullptr) {
         extractedFiles->clear();
     }
 
     EnsureDirectory(destinationDir);
+
+    std::uint64_t totalBytes = 0;
+    {
+        struct archive* probeReader = archive_read_new();
+        archive_read_support_filter_all(probeReader);
+        archive_read_support_format_zip(probeReader);
+        if (archive_read_open_filename(probeReader, zipPath.c_str(), 10240) == ARCHIVE_OK) {
+            struct archive_entry* probeEntry = nullptr;
+            while (archive_read_next_header(probeReader, &probeEntry) == ARCHIVE_OK) {
+                const la_int64_t entrySize = archive_entry_size(probeEntry);
+                if (entrySize > 0) {
+                    totalBytes += static_cast<std::uint64_t>(entrySize);
+                }
+                archive_read_data_skip(probeReader);
+            }
+        }
+        archive_read_free(probeReader);
+    }
+    if (progressCallback != nullptr) {
+        progressCallback(0, totalBytes, totalBytes > 0, progressUserData);
+    }
 
     struct archive* reader = archive_read_new();
     archive_read_support_filter_all(reader);
@@ -287,6 +344,7 @@ bool ExtractZipToDirectory(const std::string& zipPath,
     }
 
     struct archive_entry* archiveEntry = nullptr;
+    std::uint64_t extractedBytes = 0;
     while (archive_read_next_header(reader, &archiveEntry) == ARCHIVE_OK) {
         const char* rawPath = archive_entry_pathname(archiveEntry);
         const std::string relativePath = rawPath ? SanitizeArchivePath(rawPath) : std::string();
@@ -320,6 +378,10 @@ bool ExtractZipToDirectory(const std::string& zipPath,
                 archive_read_free(reader);
                 return false;
             }
+            extractedBytes += static_cast<std::uint64_t>(size);
+            if (progressCallback != nullptr) {
+                progressCallback(extractedBytes, totalBytes, totalBytes > 0, progressUserData);
+            }
         }
 
         fclose(output);
@@ -329,6 +391,9 @@ bool ExtractZipToDirectory(const std::string& zipPath,
     }
 
     archive_read_free(reader);
+    if (progressCallback != nullptr) {
+        progressCallback(extractedBytes, totalBytes, totalBytes > 0, progressUserData);
+    }
     return true;
 }
 
@@ -373,7 +438,9 @@ bool InstallPackage(const CatalogEntry& entry,
                     InstallReceipt& receipt,
                     std::string& error,
                     HttpProgressCallback progressCallback,
-                    void* progressUserData) {
+                    void* progressUserData,
+                    HttpProgressCallback extractProgressCallback,
+                    void* extractProgressUserData) {
     EnsureDirectory("sdmc:/switch");
     EnsureDirectory(kConfigRootDir);
     EnsureDirectory(kCacheDir);
@@ -416,7 +483,7 @@ bool InstallPackage(const CatalogEntry& entry,
     }
 
     std::vector<std::string> extractedFiles;
-    if (!ExtractZip(entry, zipPath, extractedFiles, error)) {
+    if (!ExtractZip(entry, zipPath, extractedFiles, error, extractProgressCallback, extractProgressUserData)) {
         remove(zipPath.c_str());
         return false;
     }

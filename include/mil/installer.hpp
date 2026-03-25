@@ -14,7 +14,9 @@ bool InstallPackage(const CatalogEntry& entry,
                     InstallReceipt& receipt,
                     std::string& error,
                     HttpProgressCallback progressCallback = nullptr,
-                    void* progressUserData = nullptr);
+                    void* progressUserData = nullptr,
+                    HttpProgressCallback extractProgressCallback = nullptr,
+                    void* extractProgressUserData = nullptr);
 bool InstallCheatText(const CatalogEntry& entry,
                       const std::string& buildId,
                       const std::string& downloadUrl,
@@ -34,6 +36,8 @@ bool FindReceiptForPackage(const std::vector<InstallReceipt>& receipts, const st
 bool ExtractZipToDirectory(const std::string& zipPath,
                            const std::string& destinationDir,
                            std::vector<std::string>* extractedFiles,
-                           std::string& error);
+                           std::string& error,
+                           HttpProgressCallback progressCallback = nullptr,
+                           void* progressUserData = nullptr);
 
 }  // namespace mil
