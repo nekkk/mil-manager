@@ -24,7 +24,7 @@ https://nekkk.github.io/mil-manager-delivery/index.json
 
 - Clones locais de `mil-manager` e `mil-manager-catalog` sincronizados com o GitHub; o trabalho local não commitado (token só em memória no painel, README e este documento) foi incorporado aos repositórios.
 - **Causa do inchaço do delivery encontrada e corrigida.** Cada publicação completa (a cada 3 dias) regravava ~36 MB de JSON/ZIP cuja única diferença era `generatedAt` e a data interna dos ZIPs; o `mil-manager-delivery` chegou a ~3 GB, clones passaram a falhar e o deploy do Pages de 09/12 estourou o tempo. `tools/filter-delivery-noise.py` agora descarta essas publicações (validado na execução de 18/12: "4 arquivo(s) alterado(s) apenas por carimbo… Nada a publicar"). O workflow clona o delivery com `--depth 1` (de ~8 min para ~2 min) e não roda publicações em paralelo.
-- O histórico antigo do delivery continua lá até alguém rodar o workflow manual **Compact Delivery History** (`mil-manager-catalog`), que troca o histórico por um commit com o mesmo conteúdo.
+- O histórico do delivery foi compactado num único commit (e467cb43) com o mesmo conteúdo publicado.
 - **Painel online**: `mil-manager-catalog/admin-server/` + `deploy/casaos/`, com login GitHub restrito a uma allowlist, token só no servidor e commits com a pessoa logada como autora. Guia: `mil-manager-catalog/docs/implementacao-online-casaos.md`.
 - **Forgejo**: recomendação de manter as origens no GitHub e usar espelhos privados no Forgejo (`mil-manager-catalog/docs/forgejo.md`, `tools/forgejo-mirror.sh`).
 - As tarefas agendadas existem e funcionam: `Publish Delivery Differential` roda diariamente às 04:00 UTC e só publica a cada 3 dias; todas as execuções recentes terminaram com sucesso.
@@ -163,7 +163,7 @@ Não foi identificada pasta de testes automatizados na árvore publicada do app.
 5. Definir validação repetível dos parsers/geradores e uma matriz de smoke tests em hardware/emulador.
 6. ~~Hospedar o painel~~: implementado em `admin-server/` (login GitHub + allowlist + token só no servidor). Falta a implantação no CasaOS seguindo `docs/implementacao-online-casaos.md` do catálogo.
 7. Para qualquer mudança de schema, atualizar documentação, gerador, parser do app e artefatos publicados na mesma sequência.
-8. Rodar **Compact Delivery History** para reduzir o `mil-manager-delivery` de ~3 GB para o tamanho do conteúdo atual.
+8. ~~Compactar o histórico do `mil-manager-delivery`~~: feito em 18/12/2026 (commit único e467cb43, mesma árvore de 60ba0f1a). O workflow manual Compact Delivery History fica disponível para repetir no futuro, se precisar.
 
 ## Mapa de leitura por tarefa
 
