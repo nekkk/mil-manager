@@ -33,6 +33,10 @@ Catálogo default atual:
 
 ## Documentação
 
+Contexto técnico para continuidade:
+
+- [continuidade-tecnica.md](docs/continuidade-tecnica.md)
+
 Visão geral:
 
 - [features.md](C:/Users/lordd/source/codex/mil-manager/docs/features.md)
@@ -53,7 +57,7 @@ Schemas e notas específicas:
 ## Repositórios
 
 - `mil-manager`: codigo-fonte publico do app, releases e documentacao
-- `mil-manager-catalog`: catalogo privado, painel admin e geracao dos indices
+- `mil-manager-catalog`: fonte do catálogo, painel admin (online) e geração dos índices — repositório privado
 - `mil-manager-delivery`: artefatos sanitizados publicados para consumo do app
 
 ## Estrutura Local Importante
@@ -62,11 +66,11 @@ No SD:
 
 - `sdmc:/switch/mil_manager/`
 - `sdmc:/switch/mil_manager/cache/`
-- `sdmc:/switch/mil_manager/receipts/`
+- `sdmc:/switch/mil_manager/cache/receipts/`
 
 Configuração:
 
-- `sdmc:/config/mil_manager/settings.ini`
+- `sdmc:/switch/mil_manager/settings.ini`
 
 ## Emuladores
 
