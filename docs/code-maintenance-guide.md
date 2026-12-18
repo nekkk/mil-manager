@@ -139,7 +139,7 @@ Aqui ficam:
 - instalacao de pacotes
 - instalacao de trapaças
 - instalacao e restauracao de saves
-- recibos em `sdmc:/switch/mil_manager/receipts`
+- recibos em `sdmc:/switch/mil_manager/cache/receipts`
 
 Se voce quiser mudar comportamento de install/uninstall, esse e o arquivo certo.
 

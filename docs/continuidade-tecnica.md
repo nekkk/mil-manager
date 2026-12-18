@@ -84,7 +84,7 @@ O código atual define estes caminhos principais em include/mil/config.hpp:
 | Operações de save | .../cache/save-ops/ |
 | Backups de save | .../cache/save-backups/<packageId>/ |
 
-O README antigo dizia que recibos ficavam em sdmc:/switch/mil_manager/receipts/; isso diverge do código e foi corrigido no README local. Ao solucionar instalação/remoção, use os caminhos do código da revisão compilada no NRO.
+O README antigo dizia que recibos ficavam em sdmc:/switch/mil_manager/receipts/; isso divergia do código e foi corrigido no README e no code-maintenance-guide. Ao solucionar instalação/remoção, use os caminhos do código da revisão compilada no NRO.
 
 O recibo registra pacote/versão, título, raiz e tipo de instalação, URL ou referência do asset, horário, versão do jogo, variante, arquivos afetados e dados de backup/save. Evite remover cache ou recibos manualmente durante uma investigação: sem eles o app pode perder o caminho para remoção ou restauração assistida.
 
@@ -158,7 +158,7 @@ Não foi identificada pasta de testes automatizados na árvore publicada do app.
 
 1. ~~Atualizar clones locais de catálogo e delivery~~ (feito em 18/12/2026; o delivery local deve ser recriado raso depois da compactação do histórico).
 2. Restaurar `mil-manager-catalog` como privado no GitHub depois de validar o painel online; confirmar que `mil-manager` e `mil-manager-delivery` continuam públicos.
-3. Alinhar os caminhos persistentes descritos nos documentos do app com include/mil/config.hpp, principalmente recibos.
+3. ~~Alinhar os caminhos de recibos/configuração nos documentos~~ (feito). O exemplo de `localIconPath` em docs/emulator-manifest-v2.md ainda usa `sdmc:/config/...`; confirme com o exportador antes de mudar.
 4. ~~Alinhar project(VERSION) com a release v1.0~~: CMakeLists.txt agora declara 1.0.0 (versão gravada no NACP). Aumente a cada nova release.
 5. Definir validação repetível dos parsers/geradores e uma matriz de smoke tests em hardware/emulador.
 6. ~~Hospedar o painel~~: implementado em `admin-server/` (login GitHub + allowlist + token só no servidor). Falta a implantação no CasaOS seguindo `docs/implementacao-online-casaos.md` do catálogo.
