@@ -90,6 +90,12 @@ jobs:
           name: mil_hub-${{ github.sha }}
           path: build-hub/mil_hub.nro
 
+      - name: Guard against std::thread::detach (unsupported by libnx)
+        run: |
+          if grep -rnE "\.detach\(\)" hub/src src include | grep -v "View::detach\|->detach()"; then
+            echo "std::thread::detach() termina o app no Switch (libnx não implementa pthread_detach)."; exit 1
+          fi
+
       - name: Upload MIL Hub ELF (símbolos para analisar crashes)
         uses: actions/upload-artifact@v4
         with:

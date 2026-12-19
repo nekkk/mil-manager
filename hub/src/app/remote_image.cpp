@@ -133,9 +133,12 @@ private:
         EnsureCacheDir();
         // Duas threads bastam para as capas visíveis e aliviam a rede do console
         // (o LiteFoil usa uma só para ícones remotos).
+        // IMPORTANTE: nunca usar std::thread::detach() — a libnx não implementa
+        // pthread_detach e o app termina (std::terminate) no console e no Eden.
+        // As threads ficam guardadas e são encerradas com join no destrutor.
         for (int i = 0; i < 2; ++i) {
             try {
-                std::thread([this]() { run(); }).detach();
+                workers_.emplace_back([this]() { run(); });
                 diag::Step("imagens: thread " + std::to_string(i) + " criada");
             } catch (const std::exception& error) {
                 diag::Step(std::string("imagens: não foi possível criar thread: ") + error.what());
@@ -143,12 +146,33 @@ private:
         }
     }
 
+public:
+    ~ImageQueue() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+            cancel_ = true;  // interrompe o download em andamento
+            jobs_.clear();
+        }
+        wake_.notify_all();
+        for (auto& worker : workers_) {
+            if (worker.joinable()) {
+                worker.join();  // no máximo espera o download em andamento
+            }
+        }
+    }
+
+private:
+
     void run() {
         for (;;) {
             Job job;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                wake_.wait(lock, [this]() { return !jobs_.empty(); });
+                wake_.wait(lock, [this]() { return stopping_ || !jobs_.empty(); });
+                if (stopping_) {
+                    return;
+                }
                 // LIFO: as imagens pedidas por último são as que estão na tela agora.
                 job = std::move(jobs_.back());
                 jobs_.pop_back();
@@ -187,6 +211,7 @@ private:
                 options.probeDownloadInfo = false;
                 options.allowResume = false;
                 options.requestTimeoutMs = 30000;
+                mil::HttpCancelScope cancelScope(&cancel_);
                 if (!mil::HttpDownloadToFileWithOptions(job.url, partial, options, &bytes, error) || bytes == 0 ||
                     std::rename(partial.c_str(), path.c_str()) != 0) {
                     if (trace) {
@@ -220,6 +245,8 @@ private:
     }
 
     std::atomic<int> traced_{0};
+    bool stopping_ = false;
+    std::atomic<bool> cancel_{false};
     static constexpr std::size_t kStripes = 16;
     std::mutex stripes_[kStripes];
     std::mutex mutex_;
