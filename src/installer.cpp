@@ -6,6 +6,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <memory>
 #include <cstdio>
 #include <cstdint>
 #include <ctime>
@@ -509,7 +510,9 @@ bool TryCreateMissingSaveData(std::uint64_t applicationId,
     attr.save_data_index = 0;
 
     FsSaveDataCreationInfo creation{};
-    NsApplicationControlData controlData{};
+    // ~144 KB: no heap (a instalação roda em thread com pilha pequena).
+    auto controlDataStorage = std::make_unique<NsApplicationControlData>();
+    NsApplicationControlData& controlData = *controlDataStorage;
     u64 actualSize = 0;
     const Result controlResult = nsGetApplicationControlData(NsApplicationControlSource_Storage,
                                                              applicationId,

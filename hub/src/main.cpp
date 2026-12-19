@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
         brls::Logger::error("Não foi possível iniciar o borealis");
         return EXIT_FAILURE;
     }
-    brls::Application::createWindow("Gerenciador M.I.L.");
+    brls::Application::createWindow("MIL Hub");
     brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
     brls::Application::setGlobalQuit(true);
 

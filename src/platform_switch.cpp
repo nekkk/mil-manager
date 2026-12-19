@@ -9,6 +9,7 @@
 #include <set>
 #include <vector>
 
+#include <memory>
 #include <switch.h>
 
 #include "mil/config.hpp"
@@ -535,7 +536,10 @@ std::vector<InstalledTitle> LoadInstalledTitlesFromImportedManifest(std::string&
 }
 
 bool TryReadTitleMetadata(std::uint64_t applicationId, InstalledTitle& title) {
-    NsApplicationControlData controlData{};
+    // ~144 KB (NACP + ícone): no heap, nunca na pilha. Threads de trabalho têm
+    // pilha pequena e estouravam aqui (erro 2168-0002 no console).
+    auto controlDataStorage = std::make_unique<NsApplicationControlData>();
+    NsApplicationControlData& controlData = *controlDataStorage;
     u64 actualSize = 0;
     const Result controlResult = nsGetApplicationControlData(NsApplicationControlSource_Storage,
                                                              applicationId,

@@ -26,6 +26,13 @@ namespace {
 constexpr const char* kUserAgent = "MIL-Manager/0.1";
 constexpr long kConnectTimeoutMs = 4000;
 constexpr long kRequestTimeoutMs = 8000;
+// Índices (catálogo, trapaças, saves): o resumo de trapaças passa de 4 MB e no
+// console, em Wi-Fi fraca, 8 s não bastavam. O corte por lentidão abaixo evita
+// esperar o tempo todo numa conexão parada.
+constexpr long kIndexConnectTimeoutMs = 10000;
+constexpr long kIndexTimeoutMs = 90000;
+constexpr long kLowSpeedLimitBytes = 256;
+constexpr long kLowSpeedTimeSeconds = 20;
 constexpr long kDownloadConnectTimeoutMs = 12000;
 constexpr long kDownloadTimeoutMs = 120000;
 constexpr int kDownloadRetryCount = 3;
@@ -108,6 +115,8 @@ void ConfigureCurlCommon(CURL* curl, long connectTimeoutMs = kConnectTimeoutMs, 
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connectTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, requestTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, kLowSpeedLimitBytes);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kLowSpeedTimeSeconds);
 }
 
 bool IsRetryableDownloadError(CURLcode code) {
@@ -872,7 +881,9 @@ bool PerformGetRequest(const std::string& url, HttpResponse& response, std::stri
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response.body);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
-    ConfigureCurlCommon(curl);
+    ConfigureCurlCommon(curl, kIndexConnectTimeoutMs, kIndexTimeoutMs);
+    // JSON comprime ~5x (4,3 MB -> 0,8 MB no resumo de trapaças).
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 
     const CURLcode result = curl_easy_perform(curl);
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response.statusCode);

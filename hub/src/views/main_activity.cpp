@@ -121,11 +121,13 @@ brls::Box* MainActivity::buildTopBar() {
     auto* logo = new brls::Box(brls::Axis::ROW);
     logo->setAlignItems(brls::AlignItems::CENTER);
     logo->setMarginRight(20);
-    auto* mark = MakeLabel("M.I.L.", 26, palette::accent());
+    logo->setShrink(0);
+    auto* mark = MakeLabel("MIL", 26, palette::accent());
+    mark->setShrink(0);
     logo->addView(mark);
-    auto* subtitle = MakeLabel("Traduções", 16, palette::muted());
-    subtitle->setMarginLeft(10);
-    logo->addView(subtitle);
+    auto* hubWord = MakeLabel(" Hub", 26, palette::text());
+    hubWord->setShrink(0);
+    logo->addView(hubWord);
     bar->addView(logo);
 
     for (const auto& [page, title] : kTabs) {
@@ -135,7 +137,13 @@ brls::Box* MainActivity::buildTopBar() {
         tab->setCornerRadius(10);
         tab->setHighlightCornerRadius(10);
         tab->setFocusable(true);
-        tab->addView(MakeLabel(title, 17, palette::text()));
+        tab->setShrink(0);
+        auto* tabLabel = MakeLabel(title, 17, palette::text());
+        tabLabel->setShrink(0);
+        tab->addView(tabLabel);
+        if (page == Page::Downloads) {
+            downloadsBadge_ = tabLabel;  // mostra a contagem de downloads ativos
+        }
         const Page target = page;
         tab->registerClickAction([this, target](brls::View*) {
             showPage(target);
@@ -150,9 +158,15 @@ brls::Box* MainActivity::buildTopBar() {
     spacer->setGrow(1);
     bar->addView(spacer);
 
-    spaceLabel_ = MakeLabel("", 15, palette::muted());
-    spaceLabel_->setMarginRight(18);
-    bar->addView(spaceLabel_);
+    auto* storage = new brls::Box(brls::Axis::COLUMN);
+    storage->setAlignItems(brls::AlignItems::FLEX_END);
+    storage->setMarginRight(16);
+    spaceLabel_ = MakeLabel("", 13, palette::muted());
+    nandLabel_ = MakeLabel("", 13, palette::muted());
+    nandLabel_->setMarginTop(2);
+    storage->addView(spaceLabel_);
+    storage->addView(nandLabel_);
+    bar->addView(storage);
 
     auto* search = new brls::Box(brls::Axis::ROW);
     search->setPadding(8, 14, 8, 14);
@@ -160,32 +174,37 @@ brls::Box* MainActivity::buildTopBar() {
     search->setHighlightCornerRadius(18);
     search->setBackgroundColor(palette::surfaceStrong());
     search->setFocusable(true);
-    search->addView(MakeLabel("Buscar", 15, palette::text()));
+    search->setShrink(0);
+    auto* searchLabel = MakeLabel("Buscar", 15, palette::text());
+    searchLabel->setShrink(0);
+    search->addView(searchLabel);
     search->registerClickAction([this](brls::View*) {
         openSearch();
         return true;
     });
     search->addGestureRecognizer(new brls::TapGestureRecognizer(search));
     bar->addView(search);
-
-    downloadsBadge_ = MakeLabel("", 14, palette::accentText());
-    auto* badgeBox = new brls::Box(brls::Axis::ROW);
-    badgeBox->setMarginLeft(10);
-    badgeBox->setPadding(4, 10, 4, 10);
-    badgeBox->setCornerRadius(12);
-    badgeBox->setBackgroundColor(palette::accent());
-    badgeBox->addView(downloadsBadge_);
-    bar->addView(badgeBox);
     return bar;
 }
 
 void MainActivity::refreshTopBar() {
-    if (spaceLabel_) {
-        spaceLabel_->setText(FreeSpaceLabel());
+    const std::size_t active = DownloadManager::instance().activeCount();
+    // Espaço livre: só ao trocar de página ou quando a fila muda (não a cada progresso).
+    if (active != lastActiveCount_ || storageDirty_) {
+        storageDirty_ = false;
+        lastActiveCount_ = active;
+        if (spaceLabel_) {
+            spaceLabel_->setText(FreeSpaceLabel());
+        }
+        if (nandLabel_) {
+            const std::string nand = NandFreeSpaceLabel();
+            nandLabel_->setText(nand);
+            nandLabel_->setVisibility(nand.empty() ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+        }
     }
     if (downloadsBadge_) {
-        const std::size_t active = DownloadManager::instance().activeCount();
-        downloadsBadge_->setText(active > 0 ? "Downloads: " + std::to_string(active) : "Downloads");
+        downloadsBadge_->setText(active > 0 ? "Downloads (" + std::to_string(active) + ")" : "Downloads");
+        downloadsBadge_->setTextColor(active > 0 ? palette::accent() : palette::text());
     }
     for (auto& [page, tab] : tabs_) {
         tab->setBackgroundColor(page == page_ ? palette::surfaceStrong() : nvgRGBA(0, 0, 0, 0));
@@ -251,6 +270,7 @@ void MainActivity::showPage(Page page) {
             break;
     }
     content_->addView(view);
+    storageDirty_ = true;
     refreshTopBar();
     brls::Application::giveFocus(content_);
 }

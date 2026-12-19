@@ -162,5 +162,6 @@ private:
 
 std::string FormatBytes(std::uint64_t bytes);
 std::string FreeSpaceLabel();
+std::string NandFreeSpaceLabel();  // vazio fora do console
 
 }  // namespace hub

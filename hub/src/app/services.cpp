@@ -6,6 +6,9 @@
 #include <cstdio>
 
 #include <sys/statvfs.h>
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
 
 #include <borealis.hpp>
 
@@ -53,7 +56,25 @@ std::string FreeSpaceLabel() {
     if (statvfs("sdmc:/", &info) != 0 && statvfs(".", &info) != 0) {
         return {};
     }
-    return "SD: " + FormatBytes(static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize);
+    return "SD  " + FormatBytes(static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize) + " livres";
+}
+
+std::string NandFreeSpaceLabel() {
+#if defined(__SWITCH__)
+    // Memória interna (partição do usuário), onde ficam jogos e saves instalados.
+    if (R_FAILED(nsInitialize())) {
+        return {};
+    }
+    s64 freeBytes = 0;
+    const Result rc = nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &freeBytes);
+    nsExit();
+    if (R_FAILED(rc) || freeBytes < 0) {
+        return {};
+    }
+    return "NAND  " + FormatBytes(static_cast<std::uint64_t>(freeBytes)) + " livres";
+#else
+    return {};
+#endif
 }
 
 // ======================================================================= Catálogo

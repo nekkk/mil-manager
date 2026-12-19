@@ -28,6 +28,8 @@ endif ()
 add_subdirectory(${BOREALIS_LIBRARY} borealis)
 
 set(MIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# ID próprio do MIL Hub ("MILH" no meio). Aparece no Eden/Ryujinx e separa saves/cache de outros homebrews.
+set(MIL_HUB_TITLE_ID 01004D494C480000)
 file(GLOB_RECURSE HUB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 set(MIL_CORE_SRC
     ${MIL_ROOT}/src/catalog.cpp
@@ -46,7 +48,7 @@ set(HUB_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src ${MIL_ROOT}/include ${MIL_ROOT}
     ${BOREALIS_LIBRARY}/include/borealis/extern/nanovg)
 
 if (PLATFORM_SWITCH)
-    list(APPEND MAIN_SRC ${MIL_ROOT}/src/platform_switch.cpp ${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c)
+    list(APPEND MAIN_SRC ${MIL_ROOT}/src/platform_switch.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/switch_init.c)
     list(APPEND APP_PLATFORM_LIB curl archive bz2 lz4 lzma zstd mbedtls mbedcrypto mbedx509 z)
 elseif (PLATFORM_DESKTOP)
     # No PC o código do app usa o mesmo shim da libnx do simulador (tests/sim).
@@ -83,7 +85,7 @@ elseif (PLATFORM_SWITCH)
     endif ()
     # O romfs leva também as fontes e a lista de CAs (romfs:/certs/cacert.pem).
     add_custom_target(${PROJECT_NAME}.nro DEPENDS ${PROJECT_NAME}
-        COMMAND ${NX_NACPTOOL_EXE} --create "Gerenciador M.I.L. (Hub)" "${PROJECT_AUTHOR}" "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_ALTER}" ${PROJECT_NAME}.nacp
+        COMMAND ${NX_NACPTOOL_EXE} --create "MIL Hub" "${PROJECT_AUTHOR}" "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_ALTER}" ${PROJECT_NAME}.nacp --titleid=${MIL_HUB_TITLE_ID}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_RESOURCES} ${CMAKE_BINARY_DIR}/resources
         COMMAND ${NX_ELF2NRO_EXE} ${PROJECT_NAME}.elf ${PROJECT_NAME}.nro --icon=${PROJECT_ICON} --nacp=${PROJECT_NAME}.nacp --romfsdir=${CMAKE_BINARY_DIR}/resources
         VERBATIM)

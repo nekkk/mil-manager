@@ -34,6 +34,9 @@ private:
     brls::Box* root_ = nullptr;
     brls::Box* content_ = nullptr;
     std::vector<std::pair<Page, brls::Box*>> tabs_;
+    brls::Label* nandLabel_ = nullptr;
+    std::size_t lastActiveCount_ = 0;
+    bool storageDirty_ = true;
     brls::Label* spaceLabel_ = nullptr;
     brls::Label* downloadsBadge_ = nullptr;
     Page page_ = Page::Home;
