@@ -66,3 +66,58 @@ jobs:
             build/mil_manager.nro
             build/mil_manager.nacp
           if-no-files-found: error
+
+  hub-switch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - name: Checkout (com borealis)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Portlibs do borealis
+        run: dkp-pacman -S --needed --noconfirm switch-glfw switch-mesa switch-glm || true
+
+      - name: Build MIL Hub (Switch)
+        run: |
+          cmake -S hub -B build-hub -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-hub --target mil_hub.nro -j"$(nproc)"
+
+      - name: Upload MIL Hub NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: mil_hub-${{ github.sha }}
+          path: build-hub/mil_hub.nro
+          if-no-files-found: error
+
+  hub-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (com borealis)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Dependências
+        run: |
+          git -C hub/lib/borealis submodule update --init --depth 1 library/lib/extern/glfw
+          sudo apt-get update -q
+          sudo apt-get install -y -q libcurl4-openssl-dev libarchive-dev libmbedtls-dev \
+            libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
+            libdbus-1-dev xvfb xdotool imagemagick x11-utils dbus libgl1-mesa-dri
+
+      - name: Build MIL Hub (PC)
+        run: |
+          cmake -S hub -B build-hub-pc -DPLATFORM_DESKTOP=ON -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF
+          cmake --build build-hub-pc -j"$(nproc)"
+
+      - name: Capturas de tela
+        run: hub/tools/screenshots.sh build-hub-pc hub-screens
+
+      - name: Upload capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-screens-${{ github.sha }}
+          path: hub-screens

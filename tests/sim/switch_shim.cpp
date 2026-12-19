@@ -24,8 +24,10 @@
 
 #include <mbedtls/aes.h>
 
+#ifndef MIL_SHIM_NO_SCREENSHOTS
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+#endif
 
 namespace {
 
@@ -148,8 +150,10 @@ void AdvanceScript() {
 
 void SaveShot(const std::string& name, const Framebuffer* fb) {
     const std::string path = g_sim.outDir + "/" + name + ".png";
+#ifndef MIL_SHIM_NO_SCREENSHOTS
     stbi_write_png(path.c_str(), static_cast<int>(fb->width), static_cast<int>(fb->height), 4, fb->buf,
                    static_cast<int>(fb->stride));
+#endif
     std::printf("[sim] quadro %ld -> %s\n", g_sim.frame, path.c_str());
 }
 
