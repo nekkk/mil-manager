@@ -15,6 +15,14 @@
 
 #include <switch.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
+
+// mbedtls 3 removeu os sufixos _ret (devkitPro usa 2.x; o simulador pode usar 3.x).
+#if MBEDTLS_VERSION_MAJOR >= 3
+#define mbedtls_sha256_starts_ret mbedtls_sha256_starts
+#define mbedtls_sha256_update_ret mbedtls_sha256_update
+#define mbedtls_sha256_finish_ret mbedtls_sha256_finish
+#endif
 
 #include "mil/catalog.hpp"
 #include "mil/cheats.hpp"
