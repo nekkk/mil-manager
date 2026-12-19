@@ -1,5 +1,7 @@
 #include "views/main_activity.hpp"
 
+#include <cstdlib>
+
 #include "app/services.hpp"
 #include "views/widgets.hpp"
 
@@ -11,6 +13,8 @@ const std::vector<std::pair<Page, std::string>> kTabs = {
     {Page::Home, "Início"},
     {Page::Translations, "Traduções"},
     {Page::Mods, "Modificações"},
+    {Page::Cheats, "Trapaças"},
+    {Page::Saves, "Saves"},
     {Page::Downloads, "Downloads"},
     {Page::About, "Sobre"},
 };
@@ -100,7 +104,10 @@ void MainActivity::onContentAvailable() {
             content_->addView(buildMessage("Não foi possível carregar o catálogo", message));
             return;
         }
-        showPage(Page::Home);
+        // Página inicial alternativa, usada pelas capturas automáticas no PC.
+        const char* start = std::getenv("MIL_HUB_START_PAGE");
+        const std::string startPage = start ? start : "";
+        showPage(startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : Page::Home);
     });
     refreshTopBar();
 }
@@ -113,7 +120,7 @@ brls::Box* MainActivity::buildTopBar() {
 
     auto* logo = new brls::Box(brls::Axis::ROW);
     logo->setAlignItems(brls::AlignItems::CENTER);
-    logo->setMarginRight(28);
+    logo->setMarginRight(20);
     auto* mark = MakeLabel("M.I.L.", 26, palette::accent());
     logo->addView(mark);
     auto* subtitle = MakeLabel("Traduções", 16, palette::muted());
@@ -123,12 +130,12 @@ brls::Box* MainActivity::buildTopBar() {
 
     for (const auto& [page, title] : kTabs) {
         auto* tab = new brls::Box(brls::Axis::ROW);
-        tab->setPadding(8, 16, 8, 16);
-        tab->setMarginRight(6);
+        tab->setPadding(8, 13, 8, 13);
+        tab->setMarginRight(4);
         tab->setCornerRadius(10);
         tab->setHighlightCornerRadius(10);
         tab->setFocusable(true);
-        tab->addView(MakeLabel(title, 18, palette::text()));
+        tab->addView(MakeLabel(title, 17, palette::text()));
         const Page target = page;
         tab->registerClickAction([this, target](brls::View*) {
             showPage(target);
@@ -221,8 +228,20 @@ void MainActivity::showPage(Page page) {
         case Page::Mods:
             view = buildGrid("Modificações", toVoid(store.bySection(mil::ContentSection::ModsTools)));
             break;
+        case Page::Cheats:
+        case Page::Saves:
+            view = buildExtras(page);
+            break;
         case Page::Search:
             view = buildGrid("Resultados para \"" + searchQuery_ + "\"", toVoid(store.search(searchQuery_)));
+            if (!store.extrasLoaded() && !store.extrasLoading()) {
+                // Inclui trapaças e saves na busca assim que os índices chegarem.
+                store.loadExtrasAsync([this](bool, const std::string&) {
+                    if (page_ == Page::Search) {
+                        showPage(Page::Search);
+                    }
+                });
+            }
             break;
         case Page::Downloads:
             view = buildDownloads();
@@ -344,6 +363,65 @@ brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<
     return MakeVerticalScroller(column);
 }
 
+brls::View* MainActivity::buildExtras(Page page) {
+    CatalogStore& store = CatalogStore::instance();
+    const bool cheats = page == Page::Cheats;
+    const std::string what = cheats ? "trapaças" : "saves";
+    if (!store.extrasLoaded()) {
+        store.loadExtrasAsync([this, page](bool ok, const std::string& message) {
+            if (page_ != page) {
+                return;
+            }
+            if (ok) {
+                showPage(page);
+            } else {
+                content_->clearViews();
+                content_->addView(buildMessage("Não foi possível carregar os índices", message));
+            }
+        });
+        return buildMessage("Carregando " + what + "...", "O índice tem milhares de jogos; a primeira carga pode levar alguns segundos.");
+    }
+    const auto section = cheats ? mil::ContentSection::Cheats : mil::ContentSection::SaveGames;
+    const auto& all = cheats ? store.cheatEntries() : store.saveEntries();
+    const auto mine = store.extrasForInstalledGames(section);
+
+    auto* column = new brls::Box(brls::Axis::COLUMN);
+    column->setPadding(10, 40, 30, 40);
+    auto* heading = MakeLabel(std::string(cheats ? "Trapaças" : "Saves") + " para os seus jogos  (" + std::to_string(mine.size()) + ")",
+                              24, palette::text());
+    column->addView(heading);
+    auto* hint = MakeLabel(std::to_string(all.size()) + " jogos com " + what + " disponíveis. Use Buscar (Y) para encontrar qualquer um deles.",
+                           15, palette::muted());
+    hint->setMarginTop(4);
+    hint->setMarginBottom(16);
+    column->addView(hint);
+
+    std::vector<const mil::CatalogEntry*> shown = mine;
+    if (shown.empty()) {
+        // Nenhum jogo instalado detectado (ex.: emulador sem lista): mostra uma amostra.
+        auto* none = MakeLabel("Nenhum jogo instalado com " + what + " foi encontrado. Alguns títulos disponíveis:", 17,
+                               palette::muted());
+        none->setMarginBottom(14);
+        column->addView(none);
+        for (std::size_t i = 0; i < all.size() && shown.size() < 30; ++i) {
+            if (!all[i].coverUrl.empty()) {
+                shown.push_back(&all[i]);
+            }
+        }
+    }
+    constexpr int kPerRow = 3;
+    brls::Box* row = nullptr;
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        if (i % kPerRow == 0) {
+            row = new brls::Box(brls::Axis::ROW);
+            row->setMarginBottom(18);
+            column->addView(row);
+        }
+        row->addView(new EntryCard(*shown[i], kCardWidth + 22, kCardHeight + 12));
+    }
+    return MakeVerticalScroller(column);
+}
+
 brls::View* MainActivity::buildDownloads() {
     auto* column = new brls::Box(brls::Axis::COLUMN);
     column->setPadding(10, 40, 30, 40);
@@ -393,7 +471,7 @@ void MainActivity::refreshDownloadsPage() {
         auto* texts = new brls::Box(brls::Axis::COLUMN);
         texts->setGrow(1);
         texts->setMarginLeft(18);
-        texts->addView(MakeLabel(item.name, 20, palette::text()));
+        texts->addView(MakeLabel(item.detail.empty() ? item.name : item.name + "  —  " + item.detail, 20, palette::text()));
         auto* status = MakeLabel(StateLabel(item), 15,
                                  item.state == DownloadState::Failed ? palette::danger()
                                  : item.state == DownloadState::Done ? palette::ok()

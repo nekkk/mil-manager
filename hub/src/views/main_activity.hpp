@@ -7,7 +7,7 @@
 
 namespace hub {
 
-enum class Page { Home, Translations, Mods, Downloads, About, Search };
+enum class Page { Home, Translations, Mods, Cheats, Saves, Downloads, About, Search };
 
 class MainActivity : public brls::Activity {
 public:
@@ -23,6 +23,7 @@ private:
     brls::Box* buildTopBar();
     brls::View* buildHome();
     brls::View* buildGrid(const std::string& title, const std::vector<const void*>& entries);
+    brls::View* buildExtras(Page page);
     brls::View* buildDownloads();
     brls::View* buildAbout();
     brls::View* buildMessage(const std::string& title, const std::string& text);

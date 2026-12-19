@@ -45,9 +45,28 @@ public:
     std::string resolveDownloadUrl(const mil::CatalogEntry& entry) const;
     std::string statusNote() const { return statusNote_; }
 
+    // Busca em todas as seções (catálogo + trapaças + saves derivados).
+    const mil::CatalogEntry* findEntry(const std::string& id) const;
+
+    // ------------------------------------------------ trapaças e saves
+    // Os índices são grandes (milhares de títulos): carregados sob demanda, na
+    // primeira vez que uma dessas abas é aberta. onDone roda na thread da interface.
+    void loadExtrasAsync(std::function<void(bool ok, const std::string& message)> onDone);
+    bool extrasLoaded() const { return extrasLoaded_; }
+    bool extrasLoading() const { return extrasLoading_; }
+    const std::vector<mil::CatalogEntry>& cheatEntries() const { return cheatEntries_; }
+    const std::vector<mil::CatalogEntry>& saveEntries() const { return saveEntries_; }
+    // Entradas derivadas cujo jogo está instalado (ordenadas por nome).
+    std::vector<const mil::CatalogEntry*> extrasForInstalledGames(mil::ContentSection section) const;
+    const mil::CheatTitleRecord* cheatTitle(const std::string& titleId) const;
+    const mil::SaveTitleRecord* saveTitle(const std::string& titleId) const;
+    std::string resolveCheatBuildUrl(const mil::CheatBuildRecord& build) const;
+    std::string resolveSaveVariantUrl(const mil::SaveVariantRecord& variant) const;
+
 private:
     CatalogStore() = default;
     bool loadSync(std::string& message);
+    void buildDerivedEntries();
 
     mil::AppConfig config_;
     mil::CatalogIndex catalog_;
@@ -56,13 +75,26 @@ private:
     std::vector<mil::InstallReceipt> receipts_;
     std::string statusNote_;
     std::atomic<bool> loaded_{false};
+
+    mil::CheatsIndex cheats_;
+    mil::SavesIndex saves_;
+    std::string cheatsSource_;
+    std::string savesSource_;
+    std::vector<mil::CatalogEntry> cheatEntries_;
+    std::vector<mil::CatalogEntry> saveEntries_;
+    bool extrasLoaded_ = false;
+    bool extrasLoading_ = false;
 };
 
 // ---------------------------------------------------------------- downloads
 enum class DownloadState { Queued, Downloading, Installing, Done, Failed, Cancelled };
 
+enum class JobKind { Package, Uninstall, CheatBuild, SaveVariant };
+
 struct DownloadItem {
     std::uint64_t id = 0;
+    JobKind kind = JobKind::Package;
+    std::string detail;  // build da trapaça / nome da variante do save
     std::string entryId;
     std::string name;
     std::string coverUrl;
@@ -79,6 +111,10 @@ public:
 
     std::uint64_t enqueueInstall(const mil::CatalogEntry& entry);
     std::uint64_t enqueueUninstall(const mil::CatalogEntry& entry);
+    // Trapaças: um build por vez (substitui o build instalado do mesmo jogo).
+    std::uint64_t enqueueCheat(const mil::CatalogEntry& entry, const mil::CheatBuildRecord& build);
+    // Saves: restaura o original antes de aplicar outra variante (o backup é sempre do save do jogador).
+    std::uint64_t enqueueSave(const mil::CatalogEntry& entry, const mil::SaveVariantRecord& variant);
     void cancel(std::uint64_t id);
     void clearFinished();
 
@@ -97,13 +133,21 @@ private:
     ~DownloadManager();
     void workerMain();
     void notify(bool force);
-    std::uint64_t enqueue(const mil::CatalogEntry& entry, bool uninstall);
+    struct Job {
+        mil::CatalogEntry entry;  // cópia (a interface pode recarregar os índices)
+        std::string url;          // resolvida na thread da interface
+        std::string buildId;
+        mil::SaveVariantRecord save;
+        bool hasInstalledTitle = false;
+        mil::InstalledTitle installedTitle;
+    };
+    std::uint64_t enqueue(JobKind kind, Job job, const std::string& detail);
     DownloadItem* find(std::uint64_t id);
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<DownloadItem> items_;
-    std::vector<mil::CatalogEntry> entries_;  // cópia da entrada de cada item (mesma ordem)
+    std::vector<Job> jobs_;  // mesma ordem de items_
     std::uint64_t nextId_ = 1;
     std::uint64_t currentId_ = 0;
     std::atomic<bool> cancelCurrent_{false};

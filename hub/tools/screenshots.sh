@@ -21,12 +21,31 @@ sleep 4
 WID=$(xdotool search --name "Gerenciador" | head -1)
 key() { xdotool windowfocus "$WID" 2>/dev/null; xdotool keydown "$1"; sleep 0.12; xdotool keyup "$1"; sleep 0.4; }
 shot() { import -window root "$OUT/$1.png"; }
+# dbus-run-session não repassa o sinal ao app: encerra o mil_hub iniciado por este script.
+stop_app() { pkill -P "$APP" -x mil_hub 2>/dev/null; pkill -x mil_hub 2>/dev/null; kill "$APP" 2>/dev/null; wait "$APP" 2>/dev/null; sleep 1; }
 sleep 14; shot 01-inicio
 key Down; key Down; sleep 4; shot 02-linhas
 key Up; key Up; key Up; key Return; sleep 4; shot 03-detalhes
 key Return; sleep 5; shot 04-baixando
 key Escape; sleep 1
-kill $APP 2>/dev/null; wait $APP 2>/dev/null
+stop_app
+
+# Trapaças e saves (abre direto na aba; índices grandes demoram um pouco).
+for page in cheats saves; do
+  MIL_HUB_START_PAGE=$page MIL_SIM_INSTALLED="$ROOT/tests/sim/installed-sample.json" dbus-run-session -- ./mil_hub >> "$OUT/hub.log" 2>&1 &
+  APP=$!
+  sleep 4
+  WID=$(xdotool search --name "Gerenciador" | head -1)
+  sleep 22; shot "05-$page"
+  key Left; key Return; sleep 4; shot "06-$page-detalhes"
+  key Down; key Down; key Down; sleep 2; shot "07-$page-opcoes"
+  if [ "$page" = cheats ]; then
+    # Instala o build sugerido e confere o arquivo gerado.
+    key Up; key Up; key Up; key Up; key Return; sleep 6; shot "08-cheats-instalado"
+  fi
+  stop_app
+done
+
 ls "$OUT"
-for f in 01-inicio 02-linhas 03-detalhes 04-baixando; do [ -s "$OUT/$f.png" ] || { echo "FALTOU $f"; exit 1; }; done
+for f in 01-inicio 02-linhas 03-detalhes 04-baixando 05-cheats 05-saves; do [ -s "$OUT/$f.png" ] || { echo "FALTOU $f"; exit 1; }; done
 echo "hub screenshots: ok"

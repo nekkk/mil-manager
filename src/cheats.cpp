@@ -122,6 +122,8 @@ bool ParseCheatBuild(const picojson::object& object, CheatBuildRecord& build) {
 bool ParseCheatTitle(const picojson::object& object, CheatTitleRecord& title) {
     title.titleId = ToLowerAscii(GetString(object, "titleId"));
     title.name = GetString(object, "name");
+    title.iconUrl = GetString(object, "iconUrl");
+    title.bannerUrl = GetString(object, "bannerUrl");
     const auto buildsIt = object.find("builds");
     if (buildsIt != object.end() && buildsIt->second.is<picojson::array>()) {
         for (const auto& item : buildsIt->second.get<picojson::array>()) {

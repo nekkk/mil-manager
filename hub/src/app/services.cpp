@@ -10,6 +10,8 @@
 #include <borealis.hpp>
 
 #include "mil/catalog.hpp"
+#include "mil/cheats.hpp"
+#include "mil/savegames.hpp"
 #include "mil/compatibility.hpp"
 #include "mil/config.hpp"
 #include "mil/delivery_urls.hpp"
@@ -159,10 +161,19 @@ std::vector<const mil::CatalogEntry*> CatalogStore::forInstalledGames() const {
 std::vector<const mil::CatalogEntry*> CatalogStore::search(const std::string& query) const {
     std::vector<const mil::CatalogEntry*> result;
     const std::string needle = Lower(query);
-    for (const auto& entry : catalog_.entries) {
-        if (Lower(entry.name).find(needle) != std::string::npos || Lower(entry.titleId).find(needle) != std::string::npos ||
-            Lower(entry.id).find(needle) != std::string::npos) {
-            result.push_back(&entry);
+    constexpr std::size_t kMaxExtras = 60;  // trapaças/saves têm milhares de títulos
+    std::size_t extras = 0;
+    for (const auto* list : {&catalog_.entries, &cheatEntries_, &saveEntries_}) {
+        const bool isExtra = list != &catalog_.entries;
+        for (const auto& entry : *list) {
+            if (isExtra && extras >= kMaxExtras) {
+                break;
+            }
+            if (Lower(entry.name).find(needle) != std::string::npos || Lower(entry.titleId).find(needle) != std::string::npos ||
+                Lower(entry.id).find(needle) != std::string::npos) {
+                result.push_back(&entry);
+                extras += isExtra ? 1 : 0;
+            }
         }
     }
     return result;
@@ -196,6 +207,215 @@ std::string CatalogStore::resolveDownloadUrl(const mil::CatalogEntry& entry) con
     return mil::ResolveDeliveryUrl(entry.relativePath, entry.downloadUrl, catalog_.deliveryBaseUrl, source_);
 }
 
+const mil::CatalogEntry* CatalogStore::findEntry(const std::string& id) const {
+    for (const auto* list : {&catalog_.entries, &cheatEntries_, &saveEntries_}) {
+        for (const auto& entry : *list) {
+            if (entry.id == id) {
+                return &entry;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// --------------------------------------------------------- trapaças e saves
+namespace {
+struct ExtrasResult {
+    bool ok = false;
+    std::string message;
+    mil::CheatsIndex cheats;
+    mil::SavesIndex saves;
+    std::string cheatsSource;
+    std::string savesSource;
+};
+
+bool FetchIndex(const std::string& url, const char* cachePath, std::string& body, std::string& source, std::string& error) {
+    mil::HttpResponse response;
+    if (!mil::HttpGetWithCache({url}, cachePath, response, source, error)) {
+        return false;
+    }
+    body = std::move(response.body);
+    return true;
+}
+}  // namespace
+
+void CatalogStore::loadExtrasAsync(std::function<void(bool, const std::string&)> onDone) {
+    if (extrasLoaded_) {
+        onDone(true, "ok");
+        return;
+    }
+    if (extrasLoading_) {
+        return;
+    }
+    extrasLoading_ = true;
+    const std::string catalogSource = source_;
+    brls::async([this, onDone, catalogSource]() {
+        auto result = std::make_shared<ExtrasResult>();
+        std::string body;
+        std::string error;
+        std::string problems;
+        if (FetchIndex(mil::DeriveCheatsSummaryLocation(catalogSource), mil::kCheatsSummaryCachePath, body, result->cheatsSource,
+                       error) &&
+            mil::LoadCheatsIndexFromJsonString(body, result->cheats, error)) {
+            mil::ApplyCheatPackDefaults(result->cheats, result->cheatsSource);
+        } else {
+            problems += "Trapaças: " + error + "\n";
+        }
+        error.clear();
+        if (!FetchIndex(mil::DeriveSavesIndexLocation(catalogSource), mil::kSavesIndexCachePath, body, result->savesSource, error) ||
+            !mil::LoadSavesIndexFromJsonString(body, result->saves, error)) {
+            problems += "Saves: " + error + "\n";
+        }
+        result->ok = !result->cheats.titles.empty() || !result->saves.titles.empty();
+        result->message = problems.empty() ? "ok" : problems;
+        brls::sync([this, onDone, result]() {
+            // Troca na thread da interface: as telas só leem estes vetores aqui.
+            cheats_ = std::move(result->cheats);
+            saves_ = std::move(result->saves);
+            cheatsSource_ = result->cheatsSource;
+            savesSource_ = result->savesSource;
+            buildDerivedEntries();
+            extrasLoading_ = false;
+            extrasLoaded_ = result->ok;
+            onDone(result->ok, result->message);
+        });
+    });
+}
+
+void CatalogStore::buildDerivedEntries() {
+    const auto metadataFor = [this](const std::string& titleId) -> const mil::CatalogEntry* {
+        const std::string id = Lower(titleId);
+        for (const auto& entry : catalog_.entries) {
+            if (Lower(entry.titleId) == id) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    };
+    const auto fillVisuals = [&](mil::CatalogEntry& entry, const std::string& titleId, const std::string& iconUrl,
+                                 const std::string& bannerUrl) {
+        if (const mil::CatalogEntry* meta = metadataFor(titleId)) {
+            entry.coverUrl = meta->coverUrl;
+            entry.thumbnailUrl = meta->thumbnailUrl;
+            entry.iconUrl = meta->iconUrl;
+            entry.introPtBr = meta->introPtBr;
+        }
+        if (entry.coverUrl.empty()) {
+            entry.coverUrl = bannerUrl;
+        }
+        if (entry.iconUrl.empty()) {
+            entry.iconUrl = iconUrl;
+        }
+        if (entry.thumbnailUrl.empty()) {
+            entry.thumbnailUrl = entry.iconUrl;
+        }
+        // Sem arte publicada: usa o ícone do próprio jogo instalado, se houver.
+        if (entry.coverUrl.empty() && entry.iconUrl.empty()) {
+            if (const mil::InstalledTitle* installed = installedTitleFor(entry)) {
+                entry.iconUrl = entry.thumbnailUrl = installed->localIconPath;
+            }
+        }
+    };
+
+    cheatEntries_.clear();
+    cheatEntries_.reserve(cheats_.titles.size());
+    for (const auto& title : cheats_.titles) {
+        mil::CatalogEntry entry;
+        entry.section = mil::ContentSection::Cheats;
+        entry.titleId = Lower(title.titleId);
+        entry.id = "cheats-" + entry.titleId;
+        entry.name = title.name.empty() ? title.titleId : title.name;
+        entry.author = "Fontes públicas";
+        entry.contentTypes = {"cheat"};
+        // packageVersion vazio: o recibo da instalação guarda o build instalado.
+        entry.summaryPtBr = "Trapaças reunidas automaticamente de fontes públicas e organizadas por build do jogo. "
+                            "Elas ficam em atmosphere/contents/<Title ID>/cheats e são ativadas pelo menu do Atmosphère "
+                            "(ou pelo emulador).";
+        fillVisuals(entry, title.titleId, title.iconUrl, title.bannerUrl);
+        cheatEntries_.push_back(std::move(entry));
+    }
+
+    saveEntries_.clear();
+    saveEntries_.reserve(saves_.titles.size());
+    for (const auto& title : saves_.titles) {
+        mil::CatalogEntry entry;
+        entry.section = mil::ContentSection::SaveGames;
+        entry.titleId = Lower(title.titleId);
+        entry.id = "saves-" + entry.titleId;
+        entry.name = title.name.empty() ? title.titleId : title.name;
+        entry.contentTypes = {"save"};
+        std::vector<std::string> authors;
+        for (const auto& variant : title.variants) {
+            const std::string& who = !variant.author.empty() ? variant.author : (variant.origins.empty() ? "" : variant.origins.front());
+            if (!who.empty() && std::find(authors.begin(), authors.end(), who) == authors.end()) {
+                authors.push_back(who);
+            }
+        }
+        for (std::size_t i = 0; i < authors.size(); ++i) {
+            entry.author += (i ? ", " : "") + authors[i];
+        }
+        entry.summaryPtBr = "Saves reunidos de repositórios públicos. Antes de aplicar, o save atual do jogo é guardado "
+                            "em backup; \"Restaurar original\" devolve exatamente o que havia antes.";
+        fillVisuals(entry, title.titleId, title.iconUrl, title.bannerUrl);
+        saveEntries_.push_back(std::move(entry));
+    }
+    const auto byName = [](const mil::CatalogEntry& a, const mil::CatalogEntry& b) { return Lower(a.name) < Lower(b.name); };
+    std::sort(cheatEntries_.begin(), cheatEntries_.end(), byName);
+    std::sort(saveEntries_.begin(), saveEntries_.end(), byName);
+}
+
+std::vector<const mil::CatalogEntry*> CatalogStore::extrasForInstalledGames(mil::ContentSection section) const {
+    std::vector<const mil::CatalogEntry*> result;
+    const auto& list = section == mil::ContentSection::Cheats ? cheatEntries_ : saveEntries_;
+    for (const auto& entry : list) {
+        if (installedTitleFor(entry) != nullptr) {
+            result.push_back(&entry);
+        }
+    }
+    return result;
+}
+
+const mil::CheatTitleRecord* CatalogStore::cheatTitle(const std::string& titleId) const {
+    const std::string id = Lower(titleId);
+    for (const auto& title : cheats_.titles) {
+        if (Lower(title.titleId) == id) {
+            return &title;
+        }
+    }
+    return nullptr;
+}
+
+const mil::SaveTitleRecord* CatalogStore::saveTitle(const std::string& titleId) const {
+    const std::string id = Lower(titleId);
+    for (const auto& title : saves_.titles) {
+        if (Lower(title.titleId) == id) {
+            return &title;
+        }
+    }
+    return nullptr;
+}
+
+std::string CatalogStore::resolveCheatBuildUrl(const mil::CheatBuildRecord& build) const {
+    std::string url = mil::ResolveDeliveryUrl(build.relativePath, build.downloadUrl, cheats_.deliveryBaseUrl, cheatsSource_);
+    if (url.empty()) {
+        // Índice completo: o texto pode estar só na entrada de maior prioridade.
+        const mil::CheatEntryRecord* best = nullptr;
+        for (const auto& candidate : build.entries) {
+            if (!best || candidate.priorityRank < best->priorityRank) {
+                best = &candidate;
+            }
+        }
+        if (best) {
+            url = mil::ResolveDeliveryUrl(best->relativePath, best->downloadUrl, cheats_.deliveryBaseUrl, cheatsSource_);
+        }
+    }
+    return url;
+}
+
+std::string CatalogStore::resolveSaveVariantUrl(const mil::SaveVariantRecord& variant) const {
+    return mil::ResolveDeliveryUrl(variant.relativePath, variant.downloadUrl, saves_.deliveryBaseUrl, savesSource_);
+}
+
 // ======================================================================= Downloads
 DownloadManager& DownloadManager::instance() {
     static DownloadManager manager;
@@ -213,33 +433,76 @@ DownloadManager::~DownloadManager() {
     }
 }
 
-std::uint64_t DownloadManager::enqueue(const mil::CatalogEntry& entry, bool uninstall) {
+std::uint64_t DownloadManager::enqueue(JobKind kind, Job job, const std::string& detail) {
     std::uint64_t id = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         for (const auto& item : items_) {
             const bool active = item.state == DownloadState::Queued || item.state == DownloadState::Downloading ||
                                 item.state == DownloadState::Installing;
-            if (active && item.entryId == entry.id) {
-                return item.id;  // já na fila
+            if (active && item.entryId == job.entry.id) {
+                return item.id;  // uma operação por entrada de cada vez
             }
         }
         DownloadItem item;
         item.id = id = nextId_++;
-        item.entryId = entry.id;
-        item.name = entry.name;
-        item.coverUrl = entry.coverUrl.empty() ? entry.thumbnailUrl : entry.coverUrl;
-        item.uninstall = uninstall;
+        item.kind = kind;
+        item.detail = detail;
+        item.entryId = job.entry.id;
+        item.name = job.entry.name;
+        item.coverUrl = job.entry.coverUrl.empty() ? job.entry.thumbnailUrl : job.entry.coverUrl;
+        item.uninstall = kind == JobKind::Uninstall;
         items_.push_back(item);
-        entries_.push_back(entry);
+        jobs_.push_back(std::move(job));
     }
     wake_.notify_all();
     notify(true);
     return id;
 }
 
-std::uint64_t DownloadManager::enqueueInstall(const mil::CatalogEntry& entry) { return enqueue(entry, false); }
-std::uint64_t DownloadManager::enqueueUninstall(const mil::CatalogEntry& entry) { return enqueue(entry, true); }
+namespace {
+void FillInstalled(const mil::CatalogEntry& entry, bool& has, mil::InstalledTitle& out) {
+    if (const mil::InstalledTitle* installed = CatalogStore::instance().installedTitleFor(entry)) {
+        has = true;
+        out = *installed;
+    }
+}
+}  // namespace
+
+std::uint64_t DownloadManager::enqueueInstall(const mil::CatalogEntry& entry) {
+    Job job;
+    job.entry = entry;
+    job.url = CatalogStore::instance().resolveDownloadUrl(entry);
+    FillInstalled(entry, job.hasInstalledTitle, job.installedTitle);
+    return enqueue(JobKind::Package, std::move(job), {});
+}
+
+std::uint64_t DownloadManager::enqueueUninstall(const mil::CatalogEntry& entry) {
+    Job job;
+    job.entry = entry;
+    return enqueue(JobKind::Uninstall, std::move(job), {});
+}
+
+std::uint64_t DownloadManager::enqueueCheat(const mil::CatalogEntry& entry, const mil::CheatBuildRecord& build) {
+    Job job;
+    job.entry = entry;
+    job.buildId = build.buildId;
+    job.url = CatalogStore::instance().resolveCheatBuildUrl(build);
+    FillInstalled(entry, job.hasInstalledTitle, job.installedTitle);
+    return enqueue(JobKind::CheatBuild, std::move(job), "Build " + build.buildId);
+}
+
+std::uint64_t DownloadManager::enqueueSave(const mil::CatalogEntry& entry, const mil::SaveVariantRecord& variant) {
+    Job job;
+    job.entry = entry;
+    job.save = variant;
+    if (job.save.contentHash.empty()) {
+        job.save.contentHash = job.save.sha256;
+    }
+    job.save.downloadUrl = CatalogStore::instance().resolveSaveVariantUrl(variant);
+    FillInstalled(entry, job.hasInstalledTitle, job.installedTitle);
+    return enqueue(JobKind::SaveVariant, std::move(job), variant.label.empty() ? variant.id : variant.label);
+}
 
 DownloadItem* DownloadManager::find(std::uint64_t id) {
     for (auto& item : items_) {
@@ -274,7 +537,7 @@ void DownloadManager::clearFinished() {
             const auto state = items_[i].state;
             if (state == DownloadState::Done || state == DownloadState::Failed || state == DownloadState::Cancelled) {
                 items_.erase(items_.begin() + static_cast<long>(i));
-                entries_.erase(entries_.begin() + static_cast<long>(i));
+                jobs_.erase(jobs_.begin() + static_cast<long>(i));
             } else {
                 ++i;
             }
@@ -353,7 +616,7 @@ void OnProgress(std::uint64_t downloaded, std::uint64_t total, bool totalKnown, 
 
 void DownloadManager::workerMain() {
     while (!stop_) {
-        mil::CatalogEntry entry;
+        Job job;
         DownloadItem item;
         {
             std::unique_lock<std::mutex> lock(mutex_);
@@ -368,7 +631,7 @@ void DownloadManager::workerMain() {
                 if (items_[i].state == DownloadState::Queued) {
                     items_[i].state = items_[i].uninstall ? DownloadState::Installing : DownloadState::Downloading;
                     item = items_[i];
-                    entry = entries_[i];
+                    job = jobs_[i];
                     currentId_ = item.id;
                     cancelCurrent_ = false;
                     break;
@@ -377,39 +640,66 @@ void DownloadManager::workerMain() {
         }
         notify(true);
 
-        CatalogStore& store = CatalogStore::instance();
         std::string error;
         bool ok = false;
+        ProgressContext context{this, [this, id = item.id](std::uint64_t done, std::uint64_t total) {
+                                    {
+                                        std::lock_guard<std::mutex> lock(mutex_);
+                                        if (DownloadItem* current = find(id)) {
+                                            current->downloadedBytes = done;
+                                            current->totalBytes = total;
+                                            if (total > 0 && done >= total) {
+                                                current->state = DownloadState::Installing;
+                                            }
+                                        }
+                                    }
+                                    notify(false);
+                                }};
+        const mil::InstalledTitle* installed = job.hasInstalledTitle ? &job.installedTitle : nullptr;
         {
             mil::HttpCancelScope cancelScope(&cancelCurrent_);
-            if (item.uninstall) {
-                // Lê os recibos do cartão nesta thread (não compartilha o vetor da interface).
-                std::string note;
-                const auto receipts = mil::LoadInstallReceipts(note);
-                mil::InstallReceipt receipt;
-                if (mil::FindReceiptForPackage(receipts, entry.id, &receipt)) {
-                    ok = mil::UninstallPackage(receipt, error);
-                } else {
-                    error = "Recibo de instalação não encontrado.";
+            // Recibos lidos do cartão nesta thread (não compartilha o vetor da interface).
+            std::string note;
+            const auto receipts = mil::LoadInstallReceipts(note);
+            mil::InstallReceipt existing;
+            const bool hasExisting = mil::FindReceiptForPackage(receipts, job.entry.id, &existing);
+            mil::InstallReceipt receipt;
+            switch (item.kind) {
+                case JobKind::Uninstall:
+                    if (hasExisting) {
+                        ok = mil::UninstallPackage(existing, error);
+                    } else {
+                        error = "Recibo de instalação não encontrado.";
+                    }
+                    break;
+                case JobKind::Package: {
+                    mil::CatalogEntry resolved = job.entry;
+                    resolved.downloadUrl = job.url;
+                    ok = mil::InstallPackage(resolved, installed, receipt, error, OnProgress, &context);
+                    break;
                 }
-            } else {
-                mil::CatalogEntry resolved = entry;
-                resolved.downloadUrl = store.resolveDownloadUrl(entry);
-                ProgressContext context{this, [this, id = item.id](std::uint64_t done, std::uint64_t total) {
-                                            {
-                                                std::lock_guard<std::mutex> lock(mutex_);
-                                                if (DownloadItem* current = find(id)) {
-                                                    current->downloadedBytes = done;
-                                                    current->totalBytes = total;
-                                                    if (total > 0 && done >= total) {
-                                                        current->state = DownloadState::Installing;
-                                                    }
-                                                }
-                                            }
-                                            notify(false);
-                                        }};
-                mil::InstallReceipt receipt;
-                ok = mil::InstallPackage(resolved, store.installedTitleFor(entry), receipt, error, OnProgress, &context);
+                case JobKind::CheatBuild:
+                    if (job.url.empty()) {
+                        error = "Nenhum arquivo de trapaça para este build.";
+                        break;
+                    }
+                    // Um build por jogo: remove o anterior antes (mesmo comportamento do app atual).
+                    if (hasExisting && !mil::UninstallPackage(existing, error)) {
+                        break;
+                    }
+                    ok = mil::InstallCheatText(job.entry, job.buildId, job.url, installed, receipt, error, OnProgress, &context);
+                    break;
+                case JobKind::SaveVariant:
+                    if (job.save.downloadUrl.empty()) {
+                        error = "Nenhum download disponível para esta variante.";
+                        break;
+                    }
+                    // Restaura o save original antes, para o backup seguir sendo o do jogador.
+                    if (hasExisting && !mil::UninstallPackage(existing, error)) {
+                        break;
+                    }
+                    ok = mil::InstallSaveData(job.entry, job.save, installed, receipt, error, OnProgress, &context);
+                    break;
             }
         }
 
@@ -418,7 +708,9 @@ void DownloadManager::workerMain() {
             if (DownloadItem* current = find(item.id)) {
                 if (ok) {
                     current->state = DownloadState::Done;
-                    current->message = item.uninstall ? "Removido" : "Instalado";
+                    current->message = item.kind == JobKind::Uninstall    ? "Removido"
+                                       : item.kind == JobKind::SaveVariant ? "Save aplicado"
+                                                                           : "Instalado";
                 } else if (error == mil::kHttpCancelledError || cancelCurrent_) {
                     current->state = DownloadState::Cancelled;
                     current->message = "Cancelado";

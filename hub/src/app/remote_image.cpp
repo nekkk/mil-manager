@@ -146,6 +146,19 @@ private:
             if (job.alive.expired()) {
                 continue;
             }
+            // Caminho local (ex.: ícone extraído do jogo instalado): decodifica direto.
+            const bool isLocal = job.url.rfind("http://", 0) != 0 && job.url.rfind("https://", 0) != 0;
+            if (isLocal) {
+                auto decoded = DecodeAndFit(job.url, job.maxWidth, job.maxHeight);
+                if (decoded && !job.alive.expired()) {
+                    brls::sync([job, decoded]() {
+                        if (!job.alive.expired()) {
+                            job.done(decoded);
+                        }
+                    });
+                }
+                continue;
+            }
             const std::string path = CachePathFor(job.url);
             // A mesma capa pode aparecer em várias linhas ao mesmo tempo: só uma thread
             // baixa cada arquivo (as outras esperam e usam o cache).

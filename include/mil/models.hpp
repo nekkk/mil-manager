@@ -144,6 +144,8 @@ struct CheatBuildRecord {
 struct CheatTitleRecord {
     std::string titleId;
     std::string name;
+    std::string iconUrl;    // opcional (TitleDB)
+    std::string bannerUrl;  // opcional (TitleDB)
     std::vector<CheatBuildRecord> builds;
 };
 
@@ -187,6 +189,8 @@ struct SaveVariantRecord {
 struct SaveTitleRecord {
     std::string titleId;
     std::string name;
+    std::string iconUrl;    // opcional (TitleDB)
+    std::string bannerUrl;  // opcional (TitleDB)
     std::vector<std::string> categories;
     std::vector<SaveVariantRecord> variants;
 };

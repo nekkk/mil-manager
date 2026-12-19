@@ -4,6 +4,8 @@
 
 #include <borealis.hpp>
 
+#include "mil/models.hpp"
+
 namespace hub {
 
 class PillButton;
@@ -16,6 +18,9 @@ public:
 
 private:
     void refreshAction();
+    const mil::CheatBuildRecord* suggestedCheatBuild() const;
+    void addCheatBuilds(brls::Box* container, const mil::CatalogEntry& entry);
+    void addSaveVariants(brls::Box* container, const mil::CatalogEntry& entry);
 
     std::string entryId_;
     std::size_t listener_ = 0;

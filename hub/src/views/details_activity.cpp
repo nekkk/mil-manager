@@ -1,5 +1,8 @@
 #include "views/details_activity.hpp"
 
+#include <algorithm>
+#include <cctype>
+
 #include "app/services.hpp"
 #include "mil/compatibility.hpp"
 #include "views/widgets.hpp"
@@ -8,13 +11,62 @@ namespace hub {
 
 namespace {
 
-const mil::CatalogEntry* FindEntry(const std::string& id) {
-    for (const auto& entry : CatalogStore::instance().catalog().entries) {
-        if (entry.id == id) {
-            return &entry;
+const mil::CatalogEntry* FindEntry(const std::string& id) { return CatalogStore::instance().findEntry(id); }
+
+bool IsExtra(const mil::CatalogEntry& entry) {
+    return entry.section == mil::ContentSection::Cheats || entry.section == mil::ContentSection::SaveGames;
+}
+
+std::string Lower(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+    return text;
+}
+
+std::string Join(const std::vector<std::string>& items, const std::string& separator) {
+    std::string out;
+    for (const auto& item : items) {
+        if (!item.empty()) {
+            out += (out.empty() ? "" : separator) + item;
         }
     }
-    return nullptr;
+    return out;
+}
+
+std::string SaveCategoryLabel(const std::string& category) {
+    if (category == "complete") return "Completo";
+    if (category == "starter") return "Início de jogo";
+    if (category == "unlock" || category == "unlocks") return "Desbloqueios";
+    if (category == "progress") return "Progresso";
+    if (category == "other" || category.empty()) return "Outros";
+    return category;
+}
+
+// Linha focável de uma lista de opções (build de trapaça / variante de save).
+brls::Box* OptionRow(const std::string& title, const std::string& subtitle, bool highlight, std::function<void()> onClick) {
+    auto* row = new brls::Box(brls::Axis::ROW);
+    row->setAlignItems(brls::AlignItems::CENTER);
+    row->setPadding(12, 18, 12, 18);
+    row->setMarginBottom(8);
+    row->setCornerRadius(12);
+    row->setHighlightCornerRadius(12);
+    row->setBackgroundColor(highlight ? nvgRGBA(213, 180, 93, 40) : palette::surface());
+    row->setFocusable(true);
+    auto* texts = new brls::Box(brls::Axis::COLUMN);
+    texts->setGrow(1);
+    texts->addView(MakeLabel(title, 18, palette::text()));
+    auto* sub = MakeLabel(subtitle, 14, palette::muted());
+    sub->setMarginTop(3);
+    texts->addView(sub);
+    row->addView(texts);
+    if (highlight) {
+        row->addView(MakeChip("Seu jogo", palette::accent(), palette::accentText()));
+    }
+    row->registerClickAction([onClick](brls::View*) {
+        onClick();
+        return true;
+    });
+    row->addGestureRecognizer(new brls::TapGestureRecognizer(row));
+    return row;
 }
 
 brls::Box* InfoRow(const std::string& label, const std::string& value, NVGcolor valueColor = palette::text()) {
@@ -123,6 +175,12 @@ brls::View* DetailsActivity::createContentView() {
             DownloadManager::instance().cancel(item.id);
         } else if (CatalogStore::instance().isInstalled(*current)) {
             DownloadManager::instance().enqueueUninstall(*current);
+        } else if (current->section == mil::ContentSection::Cheats) {
+            if (const mil::CheatBuildRecord* build = suggestedCheatBuild()) {
+                DownloadManager::instance().enqueueCheat(*current, *build);
+            }
+        } else if (current->section == mil::ContentSection::SaveGames) {
+            // Sem save aplicado o botão fica oculto: a escolha é feita na lista de variantes.
         } else {
             DownloadManager::instance().enqueueInstall(*current);
         }
@@ -165,7 +223,34 @@ brls::View* DetailsActivity::createContentView() {
     icon->setUrl(Coalesce(entry->iconUrl, entry->thumbnailUrl), 96, 96);
     panel->addView(icon);
     panel->addView(InfoRow("TITLE ID", entry->titleId));
-    panel->addView(InfoRow("VERSÃO DO PACOTE", entry->packageVersion));
+    if (!IsExtra(*entry)) {
+        panel->addView(InfoRow("VERSÃO DO PACOTE", entry->packageVersion));
+    }
+    const mil::InstalledTitle* installedGame = store.installedTitleFor(*entry);
+    if (entry->section == mil::ContentSection::Cheats) {
+        if (const mil::CheatTitleRecord* cheat = store.cheatTitle(entry->titleId)) {
+            int total = 0;
+            for (const auto& build : cheat->builds) {
+                total += build.cheatCount;
+            }
+            panel->addView(InfoRow("BUILDS DISPONÍVEIS", std::to_string(cheat->builds.size())));
+            panel->addView(InfoRow("TRAPAÇAS", std::to_string(total)));
+        }
+        if (installedGame) {
+            panel->addView(InfoRow("BUILD DO SEU JOGO",
+                                   installedGame->buildIdHex.empty() ? "Não detectado" : installedGame->buildIdHex));
+        }
+        if (const mil::InstallReceipt* receipt = store.receiptFor(*entry)) {
+            panel->addView(InfoRow("INSTALADO", "Build " + receipt->packageVersion, palette::ok()));
+        }
+    } else if (entry->section == mil::ContentSection::SaveGames) {
+        if (const mil::SaveTitleRecord* save = store.saveTitle(entry->titleId)) {
+            panel->addView(InfoRow("VARIANTES", std::to_string(save->variants.size())));
+        }
+        if (const mil::InstallReceipt* receipt = store.receiptFor(*entry)) {
+            panel->addView(InfoRow("APLICADO", receipt->variantId.empty() ? "Sim" : receipt->variantId, palette::ok()));
+        }
+    }
     if (entry->size > 0) {
         panel->addView(InfoRow("TAMANHO", FormatBytes(entry->size)));
     }
@@ -194,10 +279,17 @@ brls::View* DetailsActivity::createContentView() {
     main->addView(panel);
     scrollContent->addView(main);
 
+    // Builds de trapaça / variantes de save
+    if (entry->section == mil::ContentSection::Cheats) {
+        addCheatBuilds(scrollContent, *entry);
+    } else if (entry->section == mil::ContentSection::SaveGames) {
+        addSaveVariants(scrollContent, *entry);
+    }
+
     // Sobre
     const std::string summary = Coalesce(entry->summaryPtBr, entry->summary);
     if (!summary.empty()) {
-        auto* aboutTitle = MakeLabel("Sobre esta tradução", 22, palette::text());
+        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre esta tradução", 22, palette::text());
         aboutTitle->setMarginTop(30);
         aboutTitle->setMarginBottom(10);
         scrollContent->addView(aboutTitle);
@@ -251,7 +343,9 @@ void DetailsActivity::refreshAction() {
 
     float fraction = 0;
     if (active) {
-        actionButton_->setText(item.state == DownloadState::Installing ? "Instalando..." : "Cancelar");
+        actionButton_->setVisibility(brls::Visibility::VISIBLE);
+        actionButton_->setText(item.state == DownloadState::Installing ? (item.uninstall ? "Removendo..." : "Instalando...")
+                                                                       : "Cancelar");
         actionButton_->setPrimary(false);
         if (item.state == DownloadState::Queued) {
             statusLabel_->setText("Na fila de downloads");
@@ -263,18 +357,136 @@ void DetailsActivity::refreshAction() {
         }
         progressTrack_->setVisibility(brls::Visibility::VISIBLE);
     } else {
-        actionButton_->setText(installed ? "Remover" : "Instalar");
+        std::string idleText = installed ? "Instalada no cartão SD." : "";
+        bool showButton = true;
+        if (entry->section == mil::ContentSection::Cheats) {
+            const mil::CheatBuildRecord* suggested = suggestedCheatBuild();
+            actionButton_->setText(installed ? "Remover trapaças" : "Instalar trapaças");
+            showButton = installed || suggested != nullptr;
+            idleText = installed       ? "Trapaças instaladas. Ative-as no menu de trapaças do Atmosphère."
+                       : suggested     ? "Será instalado o build " + suggested->buildId + "."
+                                       : "Escolha um build na lista abaixo.";
+        } else if (entry->section == mil::ContentSection::SaveGames) {
+            actionButton_->setText("Restaurar save original");
+            showButton = installed;
+            idleText = installed ? "Save aplicado. O backup do seu save original está guardado."
+                                 : "Escolha uma variante na lista abaixo. Seu save atual vai para backup antes.";
+        } else {
+            actionButton_->setText(installed ? "Remover" : "Instalar");
+        }
         actionButton_->setPrimary(!installed);
+        actionButton_->setVisibility(showButton ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
         if (hasItem && item.state == DownloadState::Failed) {
             statusLabel_->setText("Falhou: " + item.message);
         } else if (hasItem && item.state == DownloadState::Cancelled) {
-            statusLabel_->setText("Download cancelado.");
+            statusLabel_->setText("Operação cancelada.");
         } else {
-            statusLabel_->setText(installed ? "Instalada no cartão SD." : "");
+            statusLabel_->setText(idleText);
         }
         progressTrack_->setVisibility(brls::Visibility::GONE);
     }
     progressFill_->setWidth(420 * std::min(1.0f, fraction));
+}
+
+const mil::CheatBuildRecord* DetailsActivity::suggestedCheatBuild() const {
+    CatalogStore& store = CatalogStore::instance();
+    const mil::CatalogEntry* entry = FindEntry(entryId_);
+    const mil::CheatTitleRecord* cheat = entry ? store.cheatTitle(entry->titleId) : nullptr;
+    if (!cheat || cheat->builds.empty()) {
+        return nullptr;
+    }
+    const mil::InstalledTitle* installed = store.installedTitleFor(*entry);
+    if (installed && !installed->buildIdHex.empty()) {
+        for (const auto& build : cheat->builds) {
+            if (Lower(build.buildId) == Lower(installed->buildIdHex)) {
+                return &build;
+            }
+        }
+        return nullptr;  // build do jogo conhecido e sem trapaças para ele: escolha manual
+    }
+    return cheat->builds.size() == 1 ? &cheat->builds.front() : nullptr;
+}
+
+void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEntry& entry) {
+    CatalogStore& store = CatalogStore::instance();
+    const mil::CheatTitleRecord* cheat = store.cheatTitle(entry.titleId);
+    if (!cheat) {
+        return;
+    }
+    auto* title = MakeLabel("Builds disponíveis", 22, palette::text());
+    title->setMarginTop(30);
+    title->setMarginBottom(4);
+    container->addView(title);
+    auto* hint = MakeLabel("Cada atualização do jogo tem um build diferente; trapaças de outro build normalmente não funcionam.",
+                           15, palette::muted(), true);
+    hint->setWidth(1180);
+    hint->setMarginBottom(12);
+    container->addView(hint);
+    const mil::InstalledTitle* installed = store.installedTitleFor(entry);
+    const std::string mine = installed ? Lower(installed->buildIdHex) : std::string();
+    const std::string id = entry.id;
+    for (const auto& build : cheat->builds) {
+        std::vector<std::string> parts;
+        parts.push_back(std::to_string(build.cheatCount) + (build.cheatCount == 1 ? " trapaça" : " trapaças"));
+        parts.push_back(Join(build.categories, ", "));
+        parts.push_back("fontes: " + Join(build.sources, ", "));
+        if (build.size > 0) {
+            parts.push_back(FormatBytes(build.size));
+        }
+        const std::string buildId = build.buildId;
+        container->addView(OptionRow("Build " + build.buildId, Join(parts, "  •  "), !mine.empty() && Lower(buildId) == mine,
+                                     [id, buildId]() {
+                                         CatalogStore& s = CatalogStore::instance();
+                                         const mil::CatalogEntry* current = s.findEntry(id);
+                                         const mil::CheatTitleRecord* t = current ? s.cheatTitle(current->titleId) : nullptr;
+                                         if (!t) {
+                                             return;
+                                         }
+                                         for (const auto& b : t->builds) {
+                                             if (b.buildId == buildId) {
+                                                 DownloadManager::instance().enqueueCheat(*current, b);
+                                             }
+                                         }
+                                     }));
+    }
+}
+
+void DetailsActivity::addSaveVariants(brls::Box* container, const mil::CatalogEntry& entry) {
+    CatalogStore& store = CatalogStore::instance();
+    const mil::SaveTitleRecord* save = store.saveTitle(entry.titleId);
+    if (!save) {
+        return;
+    }
+    auto* title = MakeLabel("Variantes de save", 22, palette::text());
+    title->setMarginTop(30);
+    title->setMarginBottom(12);
+    container->addView(title);
+    const mil::InstallReceipt* receipt = store.receiptFor(entry);
+    const std::string id = entry.id;
+    for (const auto& variant : save->variants) {
+        std::vector<std::string> parts{SaveCategoryLabel(variant.category),
+                                       variant.saveKind == "device" ? "save do console" : "save da conta",
+                                       variant.author.empty() ? Join(variant.origins, ", ") : variant.author,
+                                       variant.language.empty() ? "" : "idioma: " + variant.language,
+                                       variant.size > 0 ? FormatBytes(variant.size) : ""};
+        const std::string variantId = variant.id;
+        const bool applied = receipt && receipt->variantId == variant.id;
+        auto* row = OptionRow((variant.label.empty() ? variant.id : variant.label) + (applied ? "  (aplicado)" : ""),
+                              Join(parts, "  •  "), false, [id, variantId]() {
+                                  CatalogStore& s = CatalogStore::instance();
+                                  const mil::CatalogEntry* current = s.findEntry(id);
+                                  const mil::SaveTitleRecord* t = current ? s.saveTitle(current->titleId) : nullptr;
+                                  if (!t) {
+                                      return;
+                                  }
+                                  for (const auto& v : t->variants) {
+                                      if (v.id == variantId) {
+                                          DownloadManager::instance().enqueueSave(*current, v);
+                                      }
+                                  }
+                              });
+        container->addView(row);
+    }
 }
 
 }  // namespace hub
