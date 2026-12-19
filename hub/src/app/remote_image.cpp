@@ -1,5 +1,9 @@
 #include "app/remote_image.hpp"
 
+#include "app/diag.hpp"
+
+#include <atomic>
+
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -127,9 +131,15 @@ public:
 private:
     ImageQueue() {
         EnsureCacheDir();
-        for (int i = 0; i < 3; ++i) {
-            workers_.emplace_back([this]() { run(); });
-            workers_.back().detach();
+        // Duas threads bastam para as capas visíveis e aliviam a rede do console
+        // (o LiteFoil usa uma só para ícones remotos).
+        for (int i = 0; i < 2; ++i) {
+            try {
+                std::thread([this]() { run(); }).detach();
+                diag::Step("imagens: thread " + std::to_string(i) + " criada");
+            } catch (const std::exception& error) {
+                diag::Step(std::string("imagens: não foi possível criar thread: ") + error.what());
+            }
         }
     }
 
@@ -160,6 +170,11 @@ private:
                 continue;
             }
             const std::string path = CachePathFor(job.url);
+            const int traceId = traced_.fetch_add(1);
+            const bool trace = traceId < 12;  // registra só as primeiras (o log fica curto)
+            if (trace) {
+                diag::Step("imagem " + std::to_string(traceId) + ": " + job.url);
+            }
             // A mesma capa pode aparecer em várias linhas ao mesmo tempo: só uma thread
             // baixa cada arquivo (as outras esperam e usam o cache).
             std::unique_lock<std::mutex> fileLock(stripes_[std::hash<std::string>{}(path) % kStripes]);
@@ -174,8 +189,14 @@ private:
                 options.requestTimeoutMs = 30000;
                 if (!mil::HttpDownloadToFileWithOptions(job.url, partial, options, &bytes, error) || bytes == 0 ||
                     std::rename(partial.c_str(), path.c_str()) != 0) {
+                    if (trace) {
+                        diag::Step("imagem " + std::to_string(traceId) + ": falhou: " + error);
+                    }
                     std::remove(partial.c_str());
                     continue;
+                }
+                if (trace) {
+                    diag::Step("imagem " + std::to_string(traceId) + ": " + std::to_string(bytes) + " bytes");
                 }
             }
             fileLock.unlock();
@@ -183,6 +204,9 @@ private:
                 continue;
             }
             auto decoded = DecodeAndFit(path, job.maxWidth, job.maxHeight);
+            if (trace) {
+                diag::Step("imagem " + std::to_string(traceId) + (decoded ? ": decodificada" : ": inválida"));
+            }
             if (!decoded) {
                 std::remove(path.c_str());  // arquivo inválido: baixa de novo na próxima vez
                 continue;
@@ -195,6 +219,7 @@ private:
         }
     }
 
+    std::atomic<int> traced_{0};
     static constexpr std::size_t kStripes = 16;
     std::mutex stripes_[kStripes];
     std::mutex mutex_;

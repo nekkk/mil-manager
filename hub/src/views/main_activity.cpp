@@ -1,5 +1,7 @@
 #include "views/main_activity.hpp"
 
+#include "app/diag.hpp"
+
 #include <cstdlib>
 
 #include "app/services.hpp"
@@ -98,6 +100,7 @@ void MainActivity::onContentAvailable() {
         }
     });
     CatalogStore::instance().loadAsync([this](bool ok, const std::string& message) {
+        diag::Step(ok ? "catálogo pronto; montando a tela inicial" : "catálogo indisponível: " + message);
         loaded_ = ok;
         if (!ok) {
             content_->clearViews();
@@ -272,6 +275,7 @@ void MainActivity::showPage(Page page) {
     content_->addView(view);
     storageDirty_ = true;
     refreshTopBar();
+    diag::Step("página " + std::to_string(static_cast<int>(page)) + " montada");
     brls::Application::giveFocus(content_);
 }
 

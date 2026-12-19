@@ -3,6 +3,9 @@
 
 #include <borealis.hpp>
 #include <cstdlib>
+#include <curl/curl.h>
+
+#include "app/diag.hpp"
 
 #include "views/main_activity.hpp"
 
@@ -13,6 +16,11 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    hub::diag::Start();
+    // Inicializa o curl uma única vez, na thread principal, antes de qualquer
+    // thread de rede (curl_global_init não é seguro entre threads).
+    hub::diag::Step(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? "curl ok" : "curl_global_init falhou");
+
     // Por enquanto a interface é só em português.
     brls::Platform::APP_LOCALE_DEFAULT = brls::LOCALE_PT_BR;
 
@@ -20,13 +28,23 @@ int main(int argc, char* argv[]) {
         brls::Logger::error("Não foi possível iniciar o borealis");
         return EXIT_FAILURE;
     }
+    hub::diag::Step("borealis ok");
     brls::Application::createWindow("MIL Hub");
     brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
     brls::Application::setGlobalQuit(true);
 
     brls::Application::pushActivity(new hub::MainActivity());
 
+    hub::diag::Step("interface criada");
+
+    bool firstFrame = true;
     while (brls::Application::mainLoop()) {
+        if (firstFrame) {
+            firstFrame = false;
+            hub::diag::Step("primeiro quadro desenhado");
+        }
     }
+    hub::diag::Step("saída normal");
+    curl_global_cleanup();
     return EXIT_SUCCESS;
 }

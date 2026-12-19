@@ -12,6 +12,7 @@
 
 #include <borealis.hpp>
 
+#include "app/diag.hpp"
 #include "mil/catalog.hpp"
 #include "mil/cheats.hpp"
 #include "mil/savegames.hpp"
@@ -93,23 +94,31 @@ void CatalogStore::loadAsync(std::function<void(bool, const std::string&)> onDon
 
 bool CatalogStore::loadSync(std::string& message) {
     std::string note;
+    diag::Step("catálogo: lendo configuração");
     config_ = mil::LoadAppConfig(note);
     mil::ConfigureHttpTls(config_.verifyTls, mil::kDefaultCaBundlePath);
 
     mil::HttpResponse response;
     std::string error;
+    diag::Step("catálogo: baixando");
     if (!mil::HttpGetWithCache(config_.catalogUrls, mil::kCatalogCachePath, response, source_, error)) {
         message = error.empty() ? "Não foi possível carregar o catálogo." : error;
+        diag::Step("catálogo: falha no download: " + message);
         return false;
     }
+    diag::Step("catálogo: " + std::to_string(response.body.size()) + " bytes de " + source_);
     mil::CatalogIndex parsed;
     if (!mil::LoadCatalogFromJsonString(response.body, parsed, error)) {
         message = error;
+        diag::Step("catálogo: JSON inválido: " + error);
         return false;
     }
     catalog_ = std::move(parsed);
+    diag::Step("catálogo: " + std::to_string(catalog_.entries.size()) + " entradas; lendo jogos instalados");
     installed_ = mil::LoadInstalledTitles(config_, &catalog_, statusNote_);
+    diag::Step("jogos instalados: " + std::to_string(installed_.size()) + " (" + statusNote_ + ")");
     receipts_ = mil::LoadInstallReceipts(note);
+    diag::Step("recibos: " + std::to_string(receipts_.size()));
     loaded_ = true;
     message = "ok";
     return true;
@@ -443,7 +452,7 @@ DownloadManager& DownloadManager::instance() {
     return manager;
 }
 
-DownloadManager::DownloadManager() : worker_([this]() { workerMain(); }) {}
+DownloadManager::DownloadManager() : worker_([this]() { workerMain(); }) { diag::Step("fila de downloads iniciada"); }
 
 DownloadManager::~DownloadManager() {
     stop_ = true;
