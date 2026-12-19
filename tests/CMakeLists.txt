@@ -58,3 +58,8 @@ if(MIL_BUILD_SIM)
     target_compile_options(mil_sim PRIVATE -Wno-narrowing)
     target_link_libraries(mil_sim PRIVATE mil_core CURL::libcurl ${LIBARCHIVE_LIBRARIES} ${MBEDCRYPTO_LIB} pthread)
 endif()
+
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME text_encoding COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_text_encoding.py)
+endif()

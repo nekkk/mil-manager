@@ -1771,7 +1771,7 @@ bool ExtractZipToDirectory(const std::string& zipPath,
         EnsureDirectory(ParentDirectory(fullPath));
         FILE* output = fopen(fullPath.c_str(), "wb");
         if (!output) {
-            error = "NÃ£o foi possÃ­vel criar " + fullPath;
+            error = "Não foi possível criar " + fullPath;
             archive_read_free(reader);
             return false;
         }

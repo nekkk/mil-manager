@@ -589,14 +589,14 @@ bool ResolveMegaFile(const std::string& publicUrl, MegaInfo& info, std::string& 
     const std::string fileId = ExtractMegaId(publicUrl);
     const std::string encodedKey = ExtractMegaNodeKey(publicUrl);
     if (fileId.empty() || encodedKey.empty()) {
-        error = "Link do MEGA inv????lido.";
+        error = "Link do MEGA inválido.";
         return false;
     }
 
     std::string key;
     std::string iv;
     if (!DecodeMegaNodeKey(encodedKey, key, iv)) {
-        error = "N????o foi poss????vel decodificar a chave do MEGA.";
+        error = "Não foi possível decodificar a chave do MEGA.";
         return false;
     }
 
@@ -622,7 +622,7 @@ bool ResolveMegaFile(const std::string& publicUrl, MegaInfo& info, std::string& 
     const auto& object = first.get<picojson::object>();
     const auto directUrlIt = object.find("g");
     if (directUrlIt == object.end() || !directUrlIt->second.is<std::string>()) {
-        error = "MEGA n????o retornou a URL de download.";
+        error = "MEGA não retornou a URL de download.";
         return false;
     }
 
@@ -637,13 +637,13 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     const std::string folderId = ExtractMegaFolderId(publicUrl);
     const std::string encodedFolderKey = ExtractMegaNodeKey(publicUrl);
     if (folderId.empty() || encodedFolderKey.empty()) {
-        error = "Link de pasta do MEGA inv????lido.";
+        error = "Link de pasta do MEGA inválido.";
         return false;
     }
 
     std::string folderKey;
     if (!DecodeMegaFolderKey(encodedFolderKey, folderKey)) {
-        error = "N????o foi poss????vel decodificar a chave da pasta do MEGA.";
+        error = "Não foi possível decodificar a chave da pasta do MEGA.";
         return false;
     }
 
@@ -703,7 +703,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     }
 
     if (rootHandle.empty()) {
-        error = "N????o foi poss????vel identificar a pasta raiz do link do MEGA.";
+        error = "Não foi possível identificar a pasta raiz do link do MEGA.";
         return false;
     }
 
@@ -737,7 +737,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     }
 
     if (!foundFallback) {
-        error = "Nenhum arquivo v????lido encontrado na pasta do MEGA.";
+        error = "Nenhum arquivo válido encontrado na pasta do MEGA.";
         return false;
     }
 
@@ -756,7 +756,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     const auto& fileObject = fileFirst.get<picojson::object>();
     const auto directUrlIt = fileObject.find("g");
     if (directUrlIt == fileObject.end() || !directUrlIt->second.is<std::string>()) {
-        error = "Pasta do MEGA n????o retornou URL de download para o ????ndice.";
+        error = "Pasta do MEGA não retornou URL de download para o índice.";
         return false;
     }
 
@@ -868,35 +868,13 @@ bool PerformGetRequest(const std::string& url, HttpResponse& response, std::stri
     curl_easy_cleanup(curl);
 
     if (result != CURLE_OK) {
-        error = std::string("Falha na requisiÃ§Ã£o HTTP: ") + curl_easy_strerror(result);
+        error = std::string("Falha na requisição HTTP: ") + curl_easy_strerror(result);
         return false;
     }
     return true;
 }
 
 }  // namespace
-
-bool Base64UrlDecode(std::string encodedValue, std::string& decodedOut) {
-    std::replace(encodedValue.begin(), encodedValue.end(), '-', '+');
-    std::replace(encodedValue.begin(), encodedValue.end(), '_', '/');
-    while (encodedValue.size() % 4 != 0) {
-        encodedValue.push_back('=');
-    }
-
-    decodedOut.assign((encodedValue.size() * 3) / 4 + 1, '\0');
-    std::size_t outputSize = 0;
-    const int base64Result = mbedtls_base64_decode(reinterpret_cast<unsigned char*>(decodedOut.data()),
-                                                   decodedOut.size(),
-                                                   &outputSize,
-                                                   reinterpret_cast<const unsigned char*>(encodedValue.data()),
-                                                   encodedValue.size());
-    if (base64Result != 0) {
-        decodedOut.clear();
-        return false;
-    }
-    decodedOut.resize(outputSize);
-    return true;
-}
 
 bool HttpGetToString(const std::string& url, HttpResponse& response, std::string& error) {
     if (!IsMegaUrl(url)) {
@@ -917,7 +895,7 @@ bool HttpGetToString(const std::string& url, HttpResponse& response, std::string
     if (megaInfo.valid) {
         auto* context = static_cast<Aes128CtrContext*>(malloc(sizeof(Aes128CtrContext)));
         if (!context) {
-            error = "Sem memÃ³ria para inicializar descriptografia do MEGA.";
+            error = "Sem memória para inicializar descriptografia do MEGA.";
             return false;
         }
         aes128CtrContextCreate(context, megaInfo.key.data(), megaInfo.iv.data());
@@ -940,7 +918,7 @@ bool HttpGetToString(const std::string& url, HttpResponse& response, std::string
     curl_easy_cleanup(curl);
 
     if (result != CURLE_OK) {
-        error = std::string("Falha na requisiÃ§Ã£o HTTP do MEGA: ") + curl_easy_strerror(result);
+        error = std::string("Falha na requisição HTTP do MEGA: ") + curl_easy_strerror(result);
         return false;
     }
     return true;
@@ -1161,7 +1139,7 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
     std::ifstream input(cachePath, std::ios::binary);
     if (!input.good()) {
         if (error.empty()) {
-            error = "Cache local indisponÃ­vel.";
+            error = "Cache local indisponível.";
         }
         return false;
     }

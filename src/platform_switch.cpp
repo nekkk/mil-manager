@@ -896,8 +896,8 @@ std::vector<InstalledTitle> LoadInstalledTitles(const AppConfig& config, const C
             return LoadInstalledTitlesFromImportedManifest(note);
         }
         note = environment == RuntimeEnvironment::Emulator
-                   ? "Emulador detectado. Servi??os NS do host n??o s??o confi??veis aqui; use lista sincronizada em installed-titles-cache.json."
-                   : "Ambiente n??o confirmado. Leitura local por NS foi bloqueada para evitar crash em emuladores.";
+                   ? "Emulador detectado. Serviços NS do host não são confiáveis aqui; use lista sincronizada em installed-titles-cache.json."
+                   : "Ambiente não confirmado. Leitura local por NS foi bloqueada para evitar crash em emuladores.";
         return {};
     }
 

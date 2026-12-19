@@ -2733,7 +2733,7 @@ std::string LocalizedEntrySummary(const AppState& state, const CatalogEntry& ent
 std::string LocalizeContentTypeLabel(const AppState& state, const std::string& rawType) {
     const std::string type = ToLowerAscii(rawType);
     if (type == "translation") {
-        return UiString(state, "ui.content.translation", u8"Tradu??o", "Translation");
+        return UiString(state, "ui.content.translation", u8"Tradução", "Translation");
     }
     if (type == "dub") {
         return UiString(state, "ui.content.dubbing", "Dublagem", "Dubbing");
@@ -2742,7 +2742,7 @@ std::string LocalizeContentTypeLabel(const AppState& state, const std::string& r
         return UiString(state, "ui.content.mod", "Mod", "Mod");
     }
     if (type == "cheat") {
-        return UiString(state, "ui.content.cheat", u8"Trapa?a", "Cheat");
+        return UiString(state, "ui.content.cheat", u8"Trapaça", "Cheat");
     }
     return rawType;
 }
@@ -2762,13 +2762,13 @@ std::vector<std::string> EntryContentTypeLabels(const AppState& state, const Cat
     if (labels.empty()) {
         switch (entry.section) {
             case ContentSection::Translations:
-                appendUnique(UiString(state, "ui.content.translation", u8"Tradu??o", "Translation"));
+                appendUnique(UiString(state, "ui.content.translation", u8"Tradução", "Translation"));
                 break;
             case ContentSection::ModsTools:
                 appendUnique(UiString(state, "ui.content.mod", "Mod", "Mod"));
                 break;
             case ContentSection::Cheats:
-                appendUnique(UiString(state, "ui.content.cheat", u8"Trapa?a", "Cheat"));
+                appendUnique(UiString(state, "ui.content.cheat", u8"Trapaça", "Cheat"));
                 break;
             case ContentSection::SaveGames:
                 appendUnique(UiString(state, "ui.content.save", "Save", "Save"));
@@ -3971,19 +3971,19 @@ std::string LocalizePlatformNote(const AppState& state, const std::string& note)
     }
 
     if (note == "Biblioteca do emulador não fica visível ao homebrew. Sincronize os títulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.") {
-        return UiText(state, u8"Biblioteca do emulador n?o fica vis?vel ao homebrew. Sincronize os t?tulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.", "The emulator library is not visible to homebrew. Sync titles to sdmc:/switch/mil_manager/cache/installed-titles-cache.json.");
+        return UiText(state, u8"Biblioteca do emulador não fica visível ao homebrew. Sincronize os títulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.", "The emulator library is not visible to homebrew. Sync titles to sdmc:/switch/mil_manager/cache/installed-titles-cache.json.");
     }
     if (note == "Arquivo installed-titles-cache.json inválido.") {
-        return UiText(state, u8"Arquivo installed-titles-cache.json inv?lido.", "Invalid installed-titles-cache.json file.");
+        return UiText(state, u8"Arquivo installed-titles-cache.json inválido.", "Invalid installed-titles-cache.json file.");
     }
     if (note == "Arquivo installed-titles-cache.json sem array titles.") {
         return UiText(state, u8"Arquivo installed-titles-cache.json sem array titles.", "installed-titles-cache.json does not contain a titles array.");
     }
     if (note == "Títulos importados de installed-titles-cache.json.") {
-        return UiText(state, u8"T?tulos importados de installed-titles-cache.json.", "Titles imported from installed-titles-cache.json.");
+        return UiText(state, u8"Títulos importados de installed-titles-cache.json.", "Titles imported from installed-titles-cache.json.");
     }
     if (note == "nsInitialize falhou. Serviço NS indisponível.") {
-        return UiText(state, u8"nsInitialize falhou. Servi?o NS indispon?vel.", "nsInitialize failed. NS service unavailable.");
+        return UiText(state, u8"nsInitialize falhou. Serviço NS indisponível.", "nsInitialize failed. NS service unavailable.");
     }
     if (note == "nsListApplicationRecord falhou no modo full.") {
         return UiText(state, u8"nsListApplicationRecord falhou no modo full.", "nsListApplicationRecord failed in full mode.");
@@ -3991,20 +3991,20 @@ std::string LocalizePlatformNote(const AppState& state, const std::string& note)
     if (note == u8"Títulos instalados carregados por varredura completa." ||
         note == "Títulos instalados carregados por scan completo." ||
         note == "Títulos instalados carregados por busca completa." ||
-        note == "TÃ­tulos instalados carregados por scan completo.") {
+        note == "Títulos instalados carregados por scan completo.") {
         return UiString(state,
                         "installed_titles_loaded_using_full_scan",
                         "",
                         "");
     }
     if (note == "Catálogo sem title IDs para sondagem local.") {
-        return UiText(state, u8"Cat?logo sem title IDs para sondagem local.", "Catalog has no title IDs for local probing.");
+        return UiText(state, u8"Catálogo sem title IDs para sondagem local.", "Catalog has no title IDs for local probing.");
     }
     if (note == "nsInitialize falhou. Emulador ou serviço NS indisponível.") {
-        return UiText(state, u8"nsInitialize falhou. Emulador ou servi?o NS indispon?vel.", "nsInitialize failed. Emulator or NS service unavailable.");
+        return UiText(state, u8"nsInitialize falhou. Emulador ou serviço NS indisponível.", "nsInitialize failed. Emulator or NS service unavailable.");
     }
     if (note == "Títulos detectados por sondagem do catálogo.") {
-        return UiText(state, u8"T?tulos detectados por sondagem do cat?logo.", "Titles detected by catalog probing.");
+        return UiText(state, u8"Títulos detectados por sondagem do catálogo.", "Titles detected by catalog probing.");
     }
     if (note == u8"Console detectado. Leitura local sempre ativa; ignorando scan_mode=off.") {
         return UiString(state,
@@ -4023,7 +4023,7 @@ std::string SortModeLabel(const AppState& state, SortMode mode) {
             return UiString(state, "ui.sort.name", "Nome", "Name");
         case SortMode::Recommended:
         default:
-            return UiString(state, "ui.sort.recommended", u8"Relev?ncia", "Recommended");
+            return UiString(state, "ui.sort.recommended", u8"Relevância", "Recommended");
     }
 }
 
@@ -4043,25 +4043,25 @@ std::string GetCatalogSourceLabel(const AppState& state) {
     if (IsEmulatorEnvironment() &&
         (*activeSource == kSwitchLocalIndexPath || *activeSource == kSwitchLocalCheatsIndexPath ||
          *activeSource == kSwitchLocalSavesIndexPath)) {
-        return UiString(state, "ui.source.emulator_sync", u8"Cat?logo sincronizado do emulador", "Emulator synchronized catalog");
+        return UiString(state, "ui.source.emulator_sync", u8"Catálogo sincronizado do emulador", "Emulator synchronized catalog");
     }
     if (*activeSource == kCatalogCachePath || *activeSource == kCheatsIndexCachePath || *activeSource == kSavesIndexCachePath) {
-        return UiString(state, "ui.source.cache", u8"Cache local do cat?logo", "Local catalog cache");
+        return UiString(state, "ui.source.cache", u8"Cache local do catálogo", "Local catalog cache");
     }
     if (activeSource->rfind("http://", 0) == 0 || activeSource->rfind("https://", 0) == 0) {
-        return UiString(state, "ui.source.online", u8"Cat?logo online", "Online catalog");
+        return UiString(state, "ui.source.online", u8"Catálogo online", "Online catalog");
     }
-    return UiString(state, "ui.source.local", u8"Cat?logo local", "Local catalog");
+    return UiString(state, "ui.source.local", u8"Catálogo local", "Local catalog");
 }
 
 std::string SectionLabelLocalized(const AppState& state, ContentSection section) {
     switch (section) {
         case ContentSection::Translations:
-            return UiString(state, "ui.section.translations", u8"Tradu??es & Dublagens", "Translations & Dubs");
+            return UiString(state, "ui.section.translations", u8"Traduções & Dublagens", "Translations & Dubs");
         case ContentSection::ModsTools:
             return UiString(state, "ui.section.mods", "Mods", "Mods");
         case ContentSection::Cheats:
-            return UiString(state, "ui.section.cheats", u8"Trapa?as", "Cheats");
+            return UiString(state, "ui.section.cheats", u8"Trapaças", "Cheats");
         case ContentSection::SaveGames:
             return UiString(state, "ui.section.saves", "Jogos Salvos", "Save Games");
         case ContentSection::About:
@@ -4108,11 +4108,11 @@ std::string MakeCompatibilitySummaryLocalized(const AppState& state, const Catal
 
     std::string message = UiString(state,
                                    "ui.warning.package_outside_supported_range_for_installed_game",
-                                   u8"Aten??o: pacote fora da faixa suportada para o jogo instalado (",
+                                   u8"Atenção: pacote fora da faixa suportada para o jogo instalado (",
                                    "Warning: package is outside the supported range for the installed game (") +
                           title->displayVersion + ").";
     if (!variantSummary.empty()) {
-        message += UiText(state, u8" Variantes dispon?veis: ", " Available variants: ") + variantSummary + ".";
+        message += UiText(state, u8" Variantes disponíveis: ", " Available variants: ") + variantSummary + ".";
     } else {
         if (!entry.compatibility.minGameVersion.empty()) {
             message += UiText(state, " Min: ", " Min: ") + entry.compatibility.minGameVersion + ".";
@@ -4731,7 +4731,7 @@ void DrawEmptyState(gfx::Canvas& canvas, const AppState& state, int x, int y, in
                          width - 44,
                          UiString(state,
                                   "ui.empty.default",
-                                  u8"Ainda n?o h? conte?do dispon?vel para esta se??o no cat?logo atual.",
+                                  u8"Ainda não há conteúdo disponível para esta seção no catálogo atual.",
                                   "There is no content available for this section in the current catalog."),
                          palette.mutedText,
                          1,
@@ -4748,7 +4748,7 @@ void DrawCheatsEmptyState(gfx::Canvas& canvas, const AppState& state, int x, int
                          width - 44,
                          UiString(state,
                                   "ui.empty.cheats",
-                                  u8"T?tulos n?o identificados. Utilize a Pesquisa para localizar a trapa?a desejada.",
+                                  u8"Títulos não identificados. Utilize a Pesquisa para localizar a trapaça desejada.",
                                   "Titles not identified. Use Search to find the desired cheats."),
                          palette.mutedText,
                          1,
@@ -4833,7 +4833,7 @@ void DrawSaveGamesEmptyState(gfx::Canvas& canvas, const AppState& state, int x, 
                          width - 44,
                          UiString(state,
                                   "ui.empty.saves",
-                                  u8"T?tulos n?o identificados. Utilize a Pesquisa para localizar o save desejado.",
+                                  u8"Títulos não identificados. Utilize a Pesquisa para localizar o save desejado.",
                                   "Titles not identified. Use Search to find the desired save."),
                          palette.mutedText,
                          1,
