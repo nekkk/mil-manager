@@ -63,8 +63,11 @@ Pontos em aberto antes de implementar:
 Atualização (pesquisa no sphaira e hb-appstore): o sphaira cria forwarders no
 próprio console, montando os NCAs com as chaves do console. Implementar isso aqui
 envolve manipular chaves e criptografia do console, o que fica fora do que fazemos
-neste projeto. Por enquanto o "Sobre" orienta a criar o atalho pelo sphaira
-(menu Homebrew → MIL Hub → Install Forwarder), que já faz isso com segurança.
+neste projeto. O "Sobre" tem o botão "Criar atalho na tela inicial": se o sphaira estiver no
+cartão, o MIL Hub fecha e abre o sphaira (envSetNextLoad do loader de homebrew),
+onde o usuário escolhe MIL Hub → "Install Forwarder". O akira (chiaki-ng) não
+tem instalador de forwarder; só o sphaira o faz, montando NCAs com as chaves do
+console.
 
 Ordem sugerida: primeiro o item 1 (não depende de sigpatches e resolve a
 distribuição), depois o item 2.
