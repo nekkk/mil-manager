@@ -111,6 +111,9 @@ void MainActivity::onContentAvailable() {
         const char* start = std::getenv("MIL_HUB_START_PAGE");
         const std::string startPage = start ? start : "";
         showPage(startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : Page::Home);
+        if (const char* open = std::getenv("MIL_HUB_OPEN_DETAILS")) {
+            OpenDetails(open);
+        }
     });
     refreshTopBar();
 }
@@ -329,7 +332,8 @@ brls::View* MainActivity::buildHome() {
         chips->addView(MakeChip("Destaque", palette::accent(), palette::accentText()));
         chips->addView(MakeChip(ContentTypeLabel(hero), palette::surfaceStrong(), palette::text()));
         heroBox->addView(chips);
-        auto* title = MakeLabel(hero.name, 40, palette::text());
+        auto* title = MakeLabel(hero.name, 40, palette::text(), true);
+        title->setLineHeight(1.15f);
         title->setWidth(700);
         heroBox->addView(title);
         std::string blurb = !hero.introPtBr.empty() ? hero.introPtBr : hero.intro;
@@ -427,7 +431,8 @@ brls::View* MainActivity::buildExtras(Page page) {
                                palette::muted());
         none->setMarginBottom(14);
         column->addView(none);
-        for (std::size_t i = 0; i < all.size() && shown.size() < 30; ++i) {
+        // Amostra pequena: as artes destes títulos vêm em tamanho cheio do eShop.
+        for (std::size_t i = 0; i < all.size() && shown.size() < 12; ++i) {
             if (!all[i].coverUrl.empty()) {
                 shown.push_back(&all[i]);
             }

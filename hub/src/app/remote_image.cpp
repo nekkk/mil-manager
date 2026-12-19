@@ -19,6 +19,14 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "app/stb_image_write.h"
+
+#include <dirent.h>
+#include <list>
+#include <unordered_map>
+
 #include "mil/http.hpp"
 
 namespace hub {
@@ -41,14 +49,32 @@ struct Job {
     std::function<void(std::shared_ptr<Decoded>)> done;
 };
 
-std::string CachePathFor(const std::string& url) {
+std::uint64_t HashUrl(const std::string& url) {
     std::uint64_t hash = 1469598103934665603ULL;  // FNV-1a
     for (unsigned char c : url) {
         hash = (hash ^ c) * 1099511628211ULL;
     }
+    return hash;
+}
+
+// Original baixado (temporário: apagado assim que a versão reduzida é gravada).
+std::string CachePathFor(const std::string& url) {
     char name[40];
-    std::snprintf(name, sizeof(name), "/%016llx.img", static_cast<unsigned long long>(hash));
+    std::snprintf(name, sizeof(name), "/%016llx.dl", static_cast<unsigned long long>(HashUrl(url)));
     return std::string(kImageCacheDir) + name;
+}
+
+// Versão já reduzida ao tamanho de exibição: é o que fica no cartão.
+// Abrir uma capa 1920x1080 custava ~500 KB de download e um decode pesado a cada
+// troca de aba; a versão reduzida tem ~20-40 KB e decodifica em poucos ms.
+std::string ProcessedPathFor(const std::string& url, int maxWidth, int maxHeight) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "/%016llx-%dx%d.pic", static_cast<unsigned long long>(HashUrl(url)), maxWidth, maxHeight);
+    return std::string(kImageCacheDir) + name;
+}
+
+std::string MemoryKey(const std::string& url, int maxWidth, int maxHeight) {
+    return url + "|" + std::to_string(maxWidth) + "x" + std::to_string(maxHeight);
 }
 
 bool FileExists(const std::string& path) {
@@ -108,6 +134,79 @@ std::shared_ptr<Decoded> DecodeAndFit(const std::string& path, int maxWidth, int
     return out;
 }
 
+bool HasTransparency(const Decoded& image) {
+    for (std::size_t i = 3; i < image.rgba.size(); i += 4) {
+        if (image.rgba[i] != 255) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void StbWriteToFile(void* context, void* data, int size) {
+    std::fwrite(data, 1, static_cast<std::size_t>(size), static_cast<std::FILE*>(context));
+}
+
+// Grava a imagem reduzida (PNG se tiver transparência, senão JPEG).
+bool WriteProcessed(const Decoded& image, const std::string& path) {
+    const std::string partial = path + ".part";
+    std::FILE* file = std::fopen(partial.c_str(), "wb");
+    if (!file) {
+        return false;
+    }
+    const int ok = HasTransparency(image)
+                       ? stbi_write_png_to_func(StbWriteToFile, file, image.width, image.height, 4, image.rgba.data(),
+                                                image.width * 4)
+                       : stbi_write_jpg_to_func(StbWriteToFile, file, image.width, image.height, 4, image.rgba.data(), 88);
+    std::fclose(file);
+    if (!ok || std::rename(partial.c_str(), path.c_str()) != 0) {
+        std::remove(partial.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Imagens já decodificadas, em memória: trocar de aba e voltar não recarrega nada.
+class MemoryCache {
+public:
+    static MemoryCache& instance() {
+        static MemoryCache cache;
+        return cache;
+    }
+
+    std::shared_ptr<Decoded> get(const std::string& key) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = index_.find(key);
+        if (it == index_.end()) {
+            return nullptr;
+        }
+        order_.splice(order_.begin(), order_, it->second);
+        return it->second->second;
+    }
+
+    void put(const std::string& key, std::shared_ptr<Decoded> image) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (index_.count(key)) {
+            return;
+        }
+        bytes_ += image->rgba.size();
+        order_.emplace_front(key, std::move(image));
+        index_[key] = order_.begin();
+        while (bytes_ > kBudgetBytes && order_.size() > 1) {
+            bytes_ -= order_.back().second->rgba.size();
+            index_.erase(order_.back().first);
+            order_.pop_back();
+        }
+    }
+
+private:
+    static constexpr std::size_t kBudgetBytes = 48u * 1024u * 1024u;  // ~150 cards
+    std::mutex mutex_;
+    std::list<std::pair<std::string, std::shared_ptr<Decoded>>> order_;
+    std::unordered_map<std::string, std::list<std::pair<std::string, std::shared_ptr<Decoded>>>::iterator> index_;
+    std::size_t bytes_ = 0;
+};
+
 class ImageQueue {
 public:
     static ImageQueue& instance() {
@@ -163,8 +262,44 @@ public:
     }
 
 private:
+    // Falha de rede (comum no Wi-Fi do console e no SSL dos emuladores): tenta de novo
+    // mais tarde, com prioridade baixa (frente da fila = última a ser atendida).
+    void failed(Job job) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        int& attempts = failures_[job.url];
+        if (++attempts > 3 || job.alive.expired()) {
+            return;
+        }
+        jobs_.push_front(std::move(job));
+        wake_.notify_one();
+    }
+
+    // Uma vez por execução: remove os originais grandes do formato anterior (*.img).
+    void cleanupLegacyCache() {
+        if (DIR* dir = opendir(kImageCacheDir)) {
+            std::vector<std::string> stale;
+            while (dirent* item = readdir(dir)) {
+                const std::string name = item->d_name;
+                if (name.size() > 4 && (name.compare(name.size() - 4, 4, ".img") == 0 ||
+                                        name.compare(name.size() - 3, 3, ".dl") == 0 ||
+                                        name.compare(name.size() - 5, 5, ".part") == 0)) {
+                    stale.push_back(std::string(kImageCacheDir) + "/" + name);
+                }
+            }
+            closedir(dir);
+            for (const auto& path : stale) {
+                std::remove(path.c_str());
+            }
+            if (!stale.empty()) {
+                diag::Step("imagens: " + std::to_string(stale.size()) + " arquivos antigos removidos do cache");
+            }
+        }
+    }
 
     void run() {
+        if (cleanupClaimed_.exchange(true) == false) {
+            cleanupLegacyCache();
+        }
         for (;;) {
             Job job;
             {
@@ -184,6 +319,9 @@ private:
             const bool isLocal = job.url.rfind("http://", 0) != 0 && job.url.rfind("https://", 0) != 0;
             if (isLocal) {
                 auto decoded = DecodeAndFit(job.url, job.maxWidth, job.maxHeight);
+                if (decoded) {
+                    MemoryCache::instance().put(MemoryKey(job.url, job.maxWidth, job.maxHeight), decoded);
+                }
                 if (decoded && !job.alive.expired()) {
                     brls::sync([job, decoded]() {
                         if (!job.alive.expired()) {
@@ -193,17 +331,25 @@ private:
                 }
                 continue;
             }
-            const std::string path = CachePathFor(job.url);
+            const std::string processed = ProcessedPathFor(job.url, job.maxWidth, job.maxHeight);
             const int traceId = traced_.fetch_add(1);
             const bool trace = traceId < 12;  // registra só as primeiras (o log fica curto)
-            if (trace) {
-                diag::Step("imagem " + std::to_string(traceId) + ": " + job.url);
-            }
             // A mesma capa pode aparecer em várias linhas ao mesmo tempo: só uma thread
-            // baixa cada arquivo (as outras esperam e usam o cache).
-            std::unique_lock<std::mutex> fileLock(stripes_[std::hash<std::string>{}(path) % kStripes]);
-            if (!FileExists(path)) {
-                const std::string partial = path + ".part";
+            // prepara cada arquivo (as outras esperam e usam o resultado).
+            std::unique_lock<std::mutex> fileLock(stripes_[HashUrl(processed) % kStripes]);
+            std::shared_ptr<Decoded> decoded;
+            if (FileExists(processed)) {
+                decoded = DecodeAndFit(processed, job.maxWidth, job.maxHeight);
+                if (!decoded) {
+                    std::remove(processed.c_str());
+                }
+            }
+            if (!decoded) {
+                if (trace) {
+                    diag::Step("imagem " + std::to_string(traceId) + ": baixando " + job.url);
+                }
+                const std::string original = CachePathFor(job.url);
+                const std::string partial = original + ".part";
                 std::size_t bytes = 0;
                 std::string error;
                 mil::HttpDownloadOptions options;
@@ -213,27 +359,29 @@ private:
                 options.requestTimeoutMs = 30000;
                 mil::HttpCancelScope cancelScope(&cancel_);
                 if (!mil::HttpDownloadToFileWithOptions(job.url, partial, options, &bytes, error) || bytes == 0 ||
-                    std::rename(partial.c_str(), path.c_str()) != 0) {
+                    std::rename(partial.c_str(), original.c_str()) != 0) {
                     if (trace) {
                         diag::Step("imagem " + std::to_string(traceId) + ": falhou: " + error);
                     }
                     std::remove(partial.c_str());
+                    failed(job);
                     continue;
                 }
+                decoded = DecodeAndFit(original, job.maxWidth, job.maxHeight);
+                std::remove(original.c_str());  // só a versão reduzida fica no cartão
+                if (!decoded) {
+                    failed(job);
+                    continue;
+                }
+                WriteProcessed(*decoded, processed);
                 if (trace) {
-                    diag::Step("imagem " + std::to_string(traceId) + ": " + std::to_string(bytes) + " bytes");
+                    diag::Step("imagem " + std::to_string(traceId) + ": " + std::to_string(bytes) + " bytes -> " +
+                               std::to_string(decoded->width) + "x" + std::to_string(decoded->height));
                 }
             }
             fileLock.unlock();
+            MemoryCache::instance().put(MemoryKey(job.url, job.maxWidth, job.maxHeight), decoded);
             if (job.alive.expired()) {
-                continue;
-            }
-            auto decoded = DecodeAndFit(path, job.maxWidth, job.maxHeight);
-            if (trace) {
-                diag::Step("imagem " + std::to_string(traceId) + (decoded ? ": decodificada" : ": inválida"));
-            }
-            if (!decoded) {
-                std::remove(path.c_str());  // arquivo inválido: baixa de novo na próxima vez
                 continue;
             }
             brls::sync([job, decoded]() {
@@ -246,6 +394,8 @@ private:
 
     std::atomic<int> traced_{0};
     bool stopping_ = false;
+    std::atomic<bool> cleanupClaimed_{false};
+    std::unordered_map<std::string, int> failures_;
     std::atomic<bool> cancel_{false};
     static constexpr std::size_t kStripes = 16;
     std::mutex stripes_[kStripes];
@@ -281,6 +431,11 @@ void RemoteImage::setUrl(const std::string& url, int maxWidth, int maxHeight) {
             innerSetImage(texture);
         }
     };
+    // Já decodificada nesta sessão: aparece na hora, sem passar pela fila.
+    if (auto cached = MemoryCache::instance().get(MemoryKey(url, maxWidth, maxHeight))) {
+        job.done(cached);
+        return;
+    }
     ImageQueue::instance().push(std::move(job));
 }
 

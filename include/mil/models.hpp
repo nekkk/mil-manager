@@ -81,6 +81,7 @@ struct CatalogEntry {
     std::string coverUrl;
     std::string iconUrl;
     std::string thumbnailUrl;
+    std::string cardUrl;    // capa reduzida (480x270) publicada pelo catálogo (opcional)
     std::string addedAt;    // AAAA-MM-DD (opcional; índices antigos não têm)
     std::string updatedAt;  // AAAA-MM-DD (opcional)
     std::vector<std::string> tags;

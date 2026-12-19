@@ -125,7 +125,10 @@ EntryCard::EntryCard(const mil::CatalogEntry& entry, float width, float height) 
     image->setWidth(width);
     image->setHeight(height);
     image->setCornerRadius(12);
-    const std::string& url = !entry.coverUrl.empty() ? entry.coverUrl : entry.thumbnailUrl;
+    // cardUrl: capa já reduzida pelo catálogo (~35 KB em vez de ~500 KB).
+    const std::string& url = !entry.cardUrl.empty()    ? entry.cardUrl
+                             : !entry.coverUrl.empty() ? entry.coverUrl
+                                                       : entry.thumbnailUrl;
     image->setUrl(url, static_cast<int>(width), static_cast<int>(height));
     addView(image);
 

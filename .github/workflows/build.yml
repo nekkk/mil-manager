@@ -96,6 +96,12 @@ jobs:
             echo "std::thread::detach() termina o app no Switch (libnx não implementa pthread_detach)."; exit 1
           fi
 
+      - name: Guard against direct TPIDR_EL0 access (needs -mtp=soft)
+        run: |
+          if /opt/devkitpro/devkitA64/bin/aarch64-none-elf-objdump -d build-hub/mil_hub.elf | grep -q "mrs.*tpidr_el0"; then
+            echo "Código compilado sem -mtp=soft: thread_local quebra no console."; exit 1
+          fi
+
       - name: Upload MIL Hub ELF (símbolos para analisar crashes)
         uses: actions/upload-artifact@v4
         with:

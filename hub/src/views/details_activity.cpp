@@ -71,10 +71,11 @@ brls::Box* OptionRow(const std::string& title, const std::string& subtitle, bool
 
 brls::Box* InfoRow(const std::string& label, const std::string& value, NVGcolor valueColor = palette::text()) {
     auto* row = new brls::Box(brls::Axis::COLUMN);
-    row->setMarginBottom(12);
+    row->setMarginBottom(16);
     row->addView(MakeLabel(label, 12, palette::muted()));
-    auto* text = MakeLabel(value.empty() ? "—" : value, 16, valueColor, true);
+    auto* text = MakeLabel(value.empty() ? "—" : value, 17, valueColor, true);
     text->setWidth(300);
+    text->setMarginTop(4);
     row->addView(text);
     return row;
 }
@@ -108,7 +109,7 @@ brls::View* DetailsActivity::createContentView() {
     backdrop->setPositionLeft(0);
     backdrop->setWidth(1280);
     backdrop->setHeight(420);
-    backdrop->setUrl(Coalesce(entry->coverUrl, entry->thumbnailUrl), 320, 105);  // baixa resolução = efeito de desfoque
+    backdrop->setUrl(Coalesce(entry->cardUrl, Coalesce(entry->coverUrl, entry->thumbnailUrl)), 320, 105);  // baixa resolução = efeito de desfoque
     root->addView(backdrop);
     auto* shade = new Gradient(nvgRGBA(14, 17, 22, 150), palette::background(), false);
     shade->setPositionType(brls::PositionType::ABSOLUTE);
@@ -123,10 +124,8 @@ brls::View* DetailsActivity::createContentView() {
     header->setHeight(64);
     header->setPadding(0, 40, 0, 40);
     header->setAlignItems(brls::AlignItems::CENTER);
+    // Só o atalho de voltar: o nome já aparece em destaque logo abaixo.
     header->addView(MakeChip("B  Voltar", palette::surfaceStrong(), palette::text()));
-    auto* headTitle = MakeLabel(entry->name, 18, palette::text());
-    headTitle->setMarginLeft(12);
-    header->addView(headTitle);
     root->addView(header);
 
     auto* scrollContent = new brls::Box(brls::Axis::COLUMN);
@@ -149,6 +148,7 @@ brls::View* DetailsActivity::createContentView() {
     }
     left->addView(chips);
     auto* title = MakeLabel(entry->name, 38, palette::text(), true);
+    title->setLineHeight(1.15f);  // nomes longos quebram em 2 linhas sem espaço sobrando
     title->setWidth(760);
     left->addView(title);
     auto* author = MakeLabel("por " + Coalesce(entry->author, "M.I.L."), 16, palette::muted());
@@ -219,7 +219,7 @@ brls::View* DetailsActivity::createContentView() {
     icon->setWidth(96);
     icon->setHeight(96);
     icon->setCornerRadius(14);
-    icon->setMarginBottom(14);
+    icon->setMarginBottom(18);
     icon->setUrl(Coalesce(entry->iconUrl, entry->thumbnailUrl), 96, 96);
     panel->addView(icon);
     panel->addView(InfoRow("TITLE ID", entry->titleId));
@@ -289,7 +289,7 @@ brls::View* DetailsActivity::createContentView() {
     // Sobre
     const std::string summary = Coalesce(entry->summaryPtBr, entry->summary);
     if (!summary.empty()) {
-        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre esta tradução", 22, palette::text());
+        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre", 22, palette::text());
         aboutTitle->setMarginTop(30);
         aboutTitle->setMarginBottom(10);
         scrollContent->addView(aboutTitle);

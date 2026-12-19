@@ -25,6 +25,27 @@ if (USE_LIBROMFS)
     add_libromfs(${PROJECT_NAME} ${PROJECT_RESOURCES})
 endif ()
 
+if (PLATFORM_SWITCH)
+    # O toolchain do borealis sobrescreve CMAKE_C_FLAGS e perde as flags padrão do
+    # devkitPro. Sem -mtp=soft, variáveis thread_local leem TPIDR_EL0 direto, que a
+    # libnx não mantém por thread: data abort (2168-0002) nas threads de rede.
+    add_compile_options(-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE)
+endif ()
+
+# Correções locais no borealis (submódulo de terceiros): aplicadas uma vez, na configuração.
+file(GLOB HUB_BOREALIS_PATCHES ${CMAKE_CURRENT_SOURCE_DIR}/patches/*.patch)
+foreach (patch ${HUB_BOREALIS_PATCHES})
+    execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR}/lib/borealis apply --reverse --check ${patch}
+        RESULT_VARIABLE already_applied OUTPUT_QUIET ERROR_QUIET)
+    if (NOT already_applied EQUAL 0)
+        execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR}/lib/borealis apply ${patch} RESULT_VARIABLE patch_result)
+        if (NOT patch_result EQUAL 0)
+            message(FATAL_ERROR "Falha ao aplicar ${patch} no borealis")
+        endif ()
+        message(STATUS "borealis: aplicado ${patch}")
+    endif ()
+endforeach ()
+
 add_subdirectory(${BOREALIS_LIBRARY} borealis)
 
 set(MIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
