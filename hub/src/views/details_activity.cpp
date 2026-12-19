@@ -169,6 +169,16 @@ brls::View* DetailsActivity::createContentView() {
     if (entry->size > 0) {
         panel->addView(InfoRow("TAMANHO", FormatBytes(entry->size)));
     }
+    const auto brDate = [](const std::string& iso) {
+        // AAAA-MM-DD -> DD/MM/AAAA
+        return iso.size() >= 10 ? iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) : iso;
+    };
+    if (!entry->updatedAt.empty()) {
+        panel->addView(InfoRow("ATUALIZADO EM", brDate(entry->updatedAt)));
+    }
+    if (!entry->addedAt.empty() && entry->addedAt != entry->updatedAt) {
+        panel->addView(InfoRow("NO CATÁLOGO DESDE", brDate(entry->addedAt)));
+    }
     const std::string compat = mil::CompatibilityRuleLabel(entry->compatibility);
     if (!compat.empty() || mil::EntryHasVariants(*entry)) {
         panel->addView(InfoRow("VERSÕES DO JOGO", !compat.empty() ? compat : mil::VariantListSummary(*entry)));

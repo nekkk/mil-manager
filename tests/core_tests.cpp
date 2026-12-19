@@ -45,6 +45,11 @@ void TestCatalog() {
             found = true;
             CHECK(entry.titleId == "0100d82015774000");  // o parser normaliza para minúsculas
             CHECK(!entry.name.empty());
+            CHECK(entry.size == 1601234567ULL);
+            CHECK(entry.addedAt == "2026-04-03");
+            CHECK(entry.updatedAt == "2026-12-19");
+        } else {
+            CHECK(entry.addedAt.empty());  // índices antigos não trazem datas
         }
     }
     CHECK(found);

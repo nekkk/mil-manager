@@ -127,14 +127,21 @@ std::vector<const mil::CatalogEntry*> CatalogStore::featured() const {
 }
 
 std::vector<const mil::CatalogEntry*> CatalogStore::recent(std::size_t limit) const {
-    // O índice ainda não publica datas por entrada; até lá, usa a ordem do arquivo
-    // (as entradas mais novas entram no começo do catálogo gerado).
+    // Mais recentes primeiro pela data de atualização (ou de entrada) publicada no
+    // índice. Índices antigos sem datas mantêm a ordem do arquivo (sort estável).
     std::vector<const mil::CatalogEntry*> result;
+    result.reserve(catalog_.entries.size());
     for (const auto& entry : catalog_.entries) {
-        if (result.size() >= limit) {
-            break;
-        }
         result.push_back(&entry);
+    }
+    const auto dateOf = [](const mil::CatalogEntry* entry) -> const std::string& {
+        return entry->updatedAt.empty() ? entry->addedAt : entry->updatedAt;
+    };
+    std::stable_sort(result.begin(), result.end(), [&](const mil::CatalogEntry* lhs, const mil::CatalogEntry* rhs) {
+        return dateOf(lhs) > dateOf(rhs);
+    });
+    if (result.size() > limit) {
+        result.resize(limit);
     }
     return result;
 }
