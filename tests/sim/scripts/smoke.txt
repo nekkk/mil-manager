@@ -29,5 +29,6 @@ press A
 wait 10
 shot 08-confirmacao
 press A
-wait 120
+# Durante a instalação cada quadro dura ~33 ms; 900 quadros dão ~30 s de margem.
+wait 900
 shot 09-apos-instalar

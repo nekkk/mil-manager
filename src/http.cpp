@@ -83,6 +83,12 @@ struct TransferProgressContext {
     bool expectedTotalKnown = false;
 };
 
+thread_local const std::atomic<bool>* t_cancelToken = nullptr;
+
+int CancelOnlyProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return HttpCancelRequested() ? 1 : 0;
+}
+
 void ConfigureCurlCommon(CURL* curl, long connectTimeoutMs = kConnectTimeoutMs, long requestTimeoutMs = kRequestTimeoutMs) {
     curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -210,6 +216,9 @@ int TransferProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow
     (void)ultotal;
     (void)ulnow;
 
+    if (HttpCancelRequested()) {
+        return 1;  // curl encerra com CURLE_ABORTED_BY_CALLBACK
+    }
     auto* context = reinterpret_cast<TransferProgressContext*>(clientp);
     if (context == nullptr || context->callback == nullptr) {
         return 0;
@@ -1049,8 +1058,18 @@ bool HttpDownloadToFileWithOptions(const std::string& url,
             curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
             curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, TransferProgressCallback);
             curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progressContext);
+        } else if (t_cancelToken != nullptr) {
+            curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CancelOnlyProgressCallback);
         }
         ConfigureCurlCommon(curl, options.connectTimeoutMs, options.requestTimeoutMs);
+#if defined(MIL_SIM)
+        // Gancho de teste do simulador: limita a velocidade dos downloads de
+        // arquivos (não dos índices) para exercitar o cancelamento.
+        if (const char* maxSpeed = std::getenv("MIL_SIM_MAX_RECV_BPS")) {
+            curl_easy_setopt(curl, CURLOPT_MAX_RECV_SPEED_LARGE, static_cast<curl_off_t>(std::atoll(maxSpeed)));
+        }
+#endif
 
         const CURLcode result = curl_easy_perform(curl);
         long statusCode = 0;
@@ -1090,6 +1109,12 @@ bool HttpDownloadToFileWithOptions(const std::string& url,
                 options.progressCallback(completedBytes, totalBytes, totalKnown, options.progressUserData);
             }
             return true;
+        }
+
+        if (result == CURLE_ABORTED_BY_CALLBACK || HttpCancelRequested()) {
+            remove(outputPath.c_str());
+            error = kHttpCancelledError;
+            return false;
         }
 
         const bool retryable = IsRetryableDownloadError(result) || IsRetryableHttpStatus(statusCode);
@@ -1168,6 +1193,18 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
     response.body.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     source = cachePath;
     return true;
+}
+
+HttpCancelScope::HttpCancelScope(const std::atomic<bool>* token) : previous_(t_cancelToken) {
+    t_cancelToken = token;
+}
+
+HttpCancelScope::~HttpCancelScope() {
+    t_cancelToken = previous_;
+}
+
+bool HttpCancelRequested() {
+    return t_cancelToken != nullptr && t_cancelToken->load(std::memory_order_relaxed);
 }
 
 }  // namespace mil

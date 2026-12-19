@@ -427,6 +427,8 @@ struct AppState {
     mutable std::mutex progressMutex;
     std::thread::id uiThreadId;
     bool backgroundTaskRunning = false;
+    bool backgroundCancelRequested = false;
+    PadState* pad = nullptr;
     std::unordered_map<std::string, std::string> languageStrings;
     bool languageStringsLoaded = false;
     std::vector<const CatalogEntry*> visibleEntriesCache;
@@ -562,21 +564,37 @@ void ClearProgress(AppState& state) {
 // Executa uma operação demorada (download + extração) numa thread separada e
 // continua desenhando a interface enquanto ela roda. Antes, a tela só era
 // atualizada quando chegavam bytes e ficava parada durante a extração.
+// B (ou um pedido de saída do sistema) cancela o download em andamento; a
+// extração, quando já começou, termina normalmente para não deixar arquivos pela metade.
 template <typename Task>
 bool RunInBackground(AppState& state, Task&& task) {
     std::atomic<bool> done{false};
+    std::atomic<bool> cancel{false};
     bool result = false;
     state.backgroundTaskRunning = true;
+    state.backgroundCancelRequested = false;
     std::thread worker([&]() {
+        HttpCancelScope cancelScope(&cancel);
         result = task();
         done.store(true, std::memory_order_release);
     });
     while (!done.load(std::memory_order_acquire)) {
+        const bool keepRunning = appletMainLoop();
+        bool cancelPressed = false;
+        if (state.pad != nullptr) {
+            padUpdate(state.pad);
+            cancelPressed = (padGetButtonsDown(state.pad) & HidNpadButton_B) != 0;
+        }
+        if ((!keepRunning || cancelPressed) && !cancel.load()) {
+            cancel.store(true);
+            state.backgroundCancelRequested = true;
+        }
         PumpUi(state);
         svcSleepThread(33'000'000);  // ~30 quadros por segundo
     }
     worker.join();
     state.backgroundTaskRunning = false;
+    state.backgroundCancelRequested = false;
     return result;
 }
 
@@ -3804,7 +3822,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
             return true;
         }
 
-        state.statusLine = std::string(UseEnglish(state) ? "Save installation failed: " : "Falha na instalacao do save: ") + error;
+        state.statusLine = error == kHttpCancelledError
+                               ? UiText(state, u8"Instalação do save cancelada.", "Save installation cancelled.")
+                               : std::string(UseEnglish(state) ? "Save installation failed: " : "Falha na instalação do save: ") + error;
         ClearProgress(state);
         return false;
     }
@@ -3848,7 +3868,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
         return true;
     }
 
-    state.statusLine = std::string(UseEnglish(state) ? "Installation failed: " : "Falha na instalação: ") + error;
+    state.statusLine = error == kHttpCancelledError
+                           ? UiText(state, u8"Instalação cancelada.", "Installation cancelled.")
+                           : std::string(UseEnglish(state) ? "Installation failed: " : "Falha na instalação: ") + error;
     ClearProgress(state);
     return false;
 }
@@ -3930,7 +3952,9 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
         return true;
     }
 
-    state.statusLine = std::string(UseEnglish(state) ? "Cheat installation failed: " : u8"Falha na instalação da trapaça: ") + error;
+    state.statusLine = error == kHttpCancelledError
+                           ? UiText(state, u8"Instalação da trapaça cancelada.", "Cheat installation cancelled.")
+                           : std::string(UseEnglish(state) ? "Cheat installation failed: " : u8"Falha na instalação da trapaça: ") + error;
     ClearProgress(state);
     return false;
 }
@@ -5836,6 +5860,11 @@ void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
                                .count();
         progressTitle += std::string(static_cast<std::size_t>((ticks / 400) % 4), '.');
     }
+    std::string cancelHint;
+    if (state.backgroundTaskRunning) {
+        cancelHint = state.backgroundCancelRequested ? (UseEnglish(state) ? "Cancelling..." : "Cancelando...")
+                                                     : (UseEnglish(state) ? "(B) Cancel" : "(B) Cancelar");
+    }
 
     const ThemePalette palette = GetThemePalette(state);
     const int dialogWidth = 420;
@@ -5855,6 +5884,14 @@ void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
     gfx::DrawRect(canvas, barX, barY, barWidth, barHeight, palette.buttonSecondaryBorder);
     if (fillWidth > 0) {
         gfx::FillRect(canvas, barX + 1, barY + 1, std::max(1, fillWidth - 2), barHeight - 2, palette.buttonPrimaryFill);
+    }
+    if (!cancelHint.empty()) {
+        gfx::DrawText(canvas,
+                      dialogX + dialogWidth - 18 - gfx::MeasureTextWidth(cancelHint, 1),
+                      dialogY + 22,
+                      cancelHint,
+                      palette.mutedText,
+                      1);
     }
     const std::string percentText = std::to_string(progressPercent) + "%";
     gfx::DrawText(canvas,
@@ -6359,6 +6396,7 @@ int RunApplication() {
     AppState state;
     state.activeSession = &session;
     state.uiThreadId = std::this_thread::get_id();
+    state.pad = &pad;
 
     std::string platformInitNote;
     InitializePlatform(session, platformInitNote);

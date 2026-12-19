@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -47,5 +48,23 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
                       std::string& source,
                       std::string& error);
 bool Base64UrlDecode(std::string encodedValue, std::string& decodedOut);
+
+// Cancelamento cooperativo: enquanto um HttpCancelScope estiver vivo na thread,
+// os downloads dela são interrompidos assim que *token virar true.
+class HttpCancelScope {
+public:
+    explicit HttpCancelScope(const std::atomic<bool>* token);
+    ~HttpCancelScope();
+    HttpCancelScope(const HttpCancelScope&) = delete;
+    HttpCancelScope& operator=(const HttpCancelScope&) = delete;
+
+private:
+    const std::atomic<bool>* previous_;
+};
+
+// true se a thread atual tem um pedido de cancelamento ativo.
+bool HttpCancelRequested();
+
+constexpr const char* kHttpCancelledError = "Download cancelado.";
 
 }  // namespace mil
