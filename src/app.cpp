@@ -1752,19 +1752,26 @@ void ThumbnailWorkerMain(AppState* state) {
         }
 
         EnsureDirectory(kThumbnailCacheDir);
+        // Baixa para um arquivo temporário e só renomeia no fim: a thread da
+        // interface nunca lê (nem guarda em cache) uma miniatura pela metade.
+        const std::string partialPath = cachePath + ".part";
         std::size_t downloadedBytes = 0;
         std::string error;
         bool downloaded =
-            HttpDownloadToFileWithOptions(url, cachePath, options, &downloadedBytes, error) && downloadedBytes > 0;
+            HttpDownloadToFileWithOptions(url, partialPath, options, &downloadedBytes, error) && downloadedBytes > 0;
         if (!downloaded && !fallbackUrl.empty() && fallbackUrl != url) {
-            remove(cachePath.c_str());
+            remove(partialPath.c_str());
             downloadedBytes = 0;
             error.clear();
             downloaded =
-                HttpDownloadToFileWithOptions(fallbackUrl, cachePath, options, &downloadedBytes, error) && downloadedBytes > 0;
+                HttpDownloadToFileWithOptions(fallbackUrl, partialPath, options, &downloadedBytes, error) && downloadedBytes > 0;
+        }
+        if (downloaded) {
+            remove(cachePath.c_str());
+            downloaded = rename(partialPath.c_str(), cachePath.c_str()) == 0;
         }
         if (!downloaded) {
-            remove(cachePath.c_str());
+            remove(partialPath.c_str());
             NoteThumbnailFailure(*state, entryId);
             const std::lock_guard<std::mutex> lock(state->thumbnailMutex);
             state->thumbnailWorkerBusy = false;

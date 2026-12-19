@@ -1,0 +1,117 @@
+{
+ "schemaVersion": "1.0",
+ "generatedAt": "2026-12-18T10:32:39Z",
+ "generator": "MILSaveGamesAggregator",
+ "catalogRevision": "2026.03.21.1",
+ "deliveryBaseUrl": "https://nekkk.github.io/mil-manager-delivery/",
+ "titles": [
+  {
+   "titleId": "0100000000010000",
+   "name": "Super Mario Odyssey™",
+   "categories": [
+    "complete",
+    "starter"
+   ],
+   "variants": [
+    {
+     "id": "complete-d520c065",
+     "label": "complete",
+     "category": "complete",
+     "saveKind": "account",
+     "layoutType": "jksv-backup",
+     "platform": "switch",
+     "author": "Viren070",
+     "language": "es",
+     "updatedAt": "",
+     "assetId": "f31c77c4395549e1a08a6e92c9d12a2b",
+     "assetType": "save-pack",
+     "relativePath": "delivery/saves/f3/1c/f31c77c4395549e1a08a6e92c9d12a2b.zip",
+     "contentHash": "sha256:215dba0c39f559209335c929ae8a92a558aa1ba94e825cfb2b914113110f238e",
+     "sha256": "sha256:215dba0c39f559209335c929ae8a92a558aa1ba94e825cfb2b914113110f238e",
+     "size": 68516,
+     "origins": [
+      "viren070"
+     ]
+    },
+    {
+     "id": "super-starter-f2dfc80d",
+     "label": "Super Starter",
+     "category": "starter",
+     "saveKind": "account",
+     "layoutType": "jksv-backup",
+     "platform": "switch",
+     "author": "Viren070",
+     "language": "es",
+     "updatedAt": "",
+     "assetId": "7cf76a3aa017dfcecb14c0ff5104ae01",
+     "assetType": "save-pack",
+     "relativePath": "delivery/saves/7c/f7/7cf76a3aa017dfcecb14c0ff5104ae01.zip",
+     "contentHash": "sha256:d8caa894993b773d74707e24cd0bba6d572647167f3c23813da1ac68d8e30e1a",
+     "sha256": "sha256:d8caa894993b773d74707e24cd0bba6d572647167f3c23813da1ac68d8e30e1a",
+     "size": 2005527,
+     "origins": [
+      "viren070"
+     ]
+    }
+   ]
+  },
+  {
+   "titleId": "0100001019F6E000",
+   "name": "Horizon Chase 2",
+   "categories": [
+    "other"
+   ],
+   "variants": [
+    {
+     "id": "abdulsalam-10eaa084",
+     "label": "ABDULSALAM",
+     "category": "other",
+     "saveKind": "account",
+     "layoutType": "jksv-backup",
+     "platform": "switch",
+     "author": "Viren070",
+     "language": "",
+     "updatedAt": "",
+     "assetId": "e7ef703f5395682431ac2fd8f6b4e152",
+     "assetType": "save-pack",
+     "relativePath": "delivery/saves/e7/ef/e7ef703f5395682431ac2fd8f6b4e152.zip",
+     "contentHash": "sha256:e01be077d2bf368cd4ffc44e1097d505ea73d038d2cf81ab90cd0aa4732dcf39",
+     "sha256": "sha256:e01be077d2bf368cd4ffc44e1097d505ea73d038d2cf81ab90cd0aa4732dcf39",
+     "size": 11872,
+     "origins": [
+      "viren070"
+     ]
+    }
+   ]
+  },
+  {
+   "titleId": "010001300D14A000",
+   "name": "Castle Crashers Remastered",
+   "categories": [
+    "unlocked"
+   ],
+   "variants": [
+    {
+     "id": "unlocked-read-comment-4411459e",
+     "label": "unlocked READ COMMENT",
+     "category": "unlocked",
+     "saveKind": "account",
+     "layoutType": "jksv-backup",
+     "platform": "switch",
+     "author": "Viren070",
+     "language": "es",
+     "updatedAt": "",
+     "assetId": "0ebdae309e106c3cf7e1001b792d3d6d",
+     "assetType": "save-pack",
+     "relativePath": "delivery/saves/0e/bd/0ebdae309e106c3cf7e1001b792d3d6d.zip",
+     "contentHash": "sha256:413714728b1062c529853bbeda026813a508cfb61df0fb253bd941e50545443a",
+     "sha256": "sha256:413714728b1062c529853bbeda026813a508cfb61df0fb253bd941e50545443a",
+     "size": 1162,
+     "origins": [
+      "viren070"
+     ]
+    }
+   ]
+  }
+ ]
+}

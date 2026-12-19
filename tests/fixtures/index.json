@@ -1,0 +1,147 @@
+{
+ "catalogName": "MIL Traducoes",
+ "channel": "stable",
+ "schemaVersion": "1.0",
+ "catalogRevision": "2026.03.21.1",
+ "generatedAt": "2026-12-18T10:26:39Z",
+ "deliveryBaseUrl": "https://nekkk.github.io/mil-manager-delivery/",
+ "thumbPackRevision": "2026.03.21.1",
+ "thumbPackAssetId": "3886943c00c0f670dd7c500004e92550",
+ "thumbPackAssetType": "thumb-pack",
+ "thumbPackRelativePath": "thumbs-pack.zip",
+ "entries": [
+  {
+   "author": "FlowStudios",
+   "detailsUrl": "https://miltraducoes.com/",
+   "language": "pt-BR",
+   "id": "mario-kart-8-omega",
+   "section": "mods",
+   "titleId": "0100152000022000",
+   "name": "Mario Kart 8 Deluxe - Omega Mod",
+   "introPtBr": "Corra com Mario e seus amigos a qualquer hora, em qualquer lugar!",
+   "introEnUs": "Race with Mario and friends anytime, anywhere!",
+   "summary": "Mario Kart Omega é o modpack definitivo do Mario Kart, com mais de 100 mods feitos pela equipe FlowStudios.",
+   "summaryPtBr": "Mario Kart Omega é o modpack definitivo do Mario Kart, com mais de 100 mods feitos pela equipe FlowStudios.",
+   "summaryEnUs": "Mario Kart Omega is the ultimate Mario Kart modpack, featuring over 100 mods created by the FlowStudios team.",
+   "packageVersion": "3.3.0",
+   "contentRevision": "2026.03.18",
+   "contentTypes": [
+    "mod"
+   ],
+   "downloadUrl": "obf:v1:BR0YXR5bQU4KABVMXg8ZRAcOCUhaNTZGKRgnKWZVYS8YPm8KFTkGBFYDd0YTJDsmEh1KGyQkWzojMgNID0IZPF9fLiQjKREJGQ",
+   "coverUrl": "https://img-eshop.cdn.nintendo.net/i/de697f487a36d802dd9a5ff0341f717c8486221f2f1219b675af37aca63bc453.jpg",
+   "thumbnailUrl": "https://nekkk.github.io/mil-manager-delivery/thumbs/mario-kart-8-omega.png",
+   "tags": [
+    "mod",
+    "tool"
+   ],
+   "compatibility": {
+    "exactGameVersions": [
+     "3.3.0"
+    ]
+   },
+   "featured": false,
+   "variants": [],
+   "iconUrl": "https://img-eshop.cdn.nintendo.net/i/55e0720b1a064e28b5df173d30b343ecd91287dc86942f833ffbf979a7a66ec9.jpg",
+   "installTarget": "",
+   "intro": "Corra com Mario e seus amigos a qualquer hora, em qualquer lugar!",
+   "assetType": "mod-package",
+   "assetId": "7fe1511723e338da0e7180aa858ce5f1"
+  },
+  {
+   "author": "Junior Passos",
+   "detailsUrl": "https://miltraducoes.com/",
+   "language": "pt-BR",
+   "id": "tales-of-berseria-remaster-mil-jp-eur-dec",
+   "section": "mods",
+   "titleId": "0100C2801F22C000",
+   "name": "Tales Of Berseria Remastered - Decensor Mod",
+   "summary": "Mod para remoção de censura do jogo.",
+   "summaryPtBr": "Mod para remoção de censura do jogo.",
+   "summaryEnUs": "Decensor mod.",
+   "packageVersion": "1.0.2",
+   "contentTypes": [
+    "mod"
+   ],
+   "downloadUrl": "obf:v1:BR0YXR5bQU4KABVMXg8ZRAcOCUhaPi5eBwgnAWFVAC8IG0MDDQUUPiw8fDwFJxwzKVMdIkcnZFouBAhcKUQCPFsfVSNbVz8dHQ",
+   "thumbnailUrl": "https://nekkk.github.io/mil-manager-delivery/thumbs/tales-of-berseria-remaster-mil-jp-eur-dec.png",
+   "compatibility": {
+    "exactGameVersions": [
+     "1.0.2"
+    ]
+   },
+   "featured": false,
+   "variants": [],
+   "tags": [],
+   "installTarget": "",
+   "introPtBr": "",
+   "introEnUs": "",
+   "intro": "",
+   "assetType": "mod-package",
+   "assetId": "10ee0b8d5c1e68cbf9d0fa42cc760299"
+  },
+  {
+   "author": "Junior Passos",
+   "detailsUrl": "https://miltraducoes.com/",
+   "language": "pt-BR",
+   "id": "tales-of-berseria-remaster-mil-jp-jpn-dec",
+   "section": "mods",
+   "titleId": "0100E0D01F224000",
+   "name": "Tales Of Berseria Remastered - Decensor Mod",
+   "summary": "Mod para remoção de censura do jogo.",
+   "summaryPtBr": "Mod para remoção de censura do jogo.",
+   "summaryEnUs": "Decensor mod.",
+   "packageVersion": "1.0.2",
+   "contentTypes": [
+    "mod"
+   ],
+   "downloadUrl": "obf:v1:BR0YXR5bQU4KABVMXg8ZRAcOCUhaBy1eBxspAndVAToLFklYWSNUMiAtACFQJxxSLCsUHBEZXRk-MAxYHVk4XS5UFFUkKCYmIw",
+   "thumbnailUrl": "https://nekkk.github.io/mil-manager-delivery/thumbs/tales-of-berseria-remaster-mil-jp-jpn-dec.png",
+   "compatibility": {
+    "exactGameVersions": [
+     "1.0.2"
+    ]
+   },
+   "featured": false,
+   "variants": [],
+   "tags": [],
+   "installTarget": "",
+   "introPtBr": "",
+   "introEnUs": "",
+   "intro": "",
+   "assetType": "mod-package",
+   "assetId": "797fc460b2492ea3a61230c6d8f97d0f"
+  },
+  {
+   "author": "MIL",
+   "detailsUrl": "https://www.miltraducoes.com/post/port-da-tradu%C3%A7%C3%A3o-pt-br-do-jogo-112-operator",
+   "language": "pt-BR",
+   "id": "112-operator-ptbr",
+   "section": "translations",
+   "titleId": "0100D82015774000",
+   "name": "112 Operator",
+   "introPtBr": "Gerencie serviços de emergência em qualquer cidade do mundo!",
+   "introEnUs": "Manage emergency services in any city in the world!",
+   "summary": "112 Operator é uma experiência de simulação desafiadora e realista onde você assume o papel de um operador de central de emergências. O jogo combina gestão de tempo, tomada de decisões rápidas e controle de recursos para lidar com uma variedade de situações de crise.\n\nNota: Este jogo faz parte da série 911 Operator.",
+   "summaryPtBr": "112 Operator é uma experiência de simulação desafiadora e realista onde você assume o papel de um operador de central de emergências. O jogo combina gestão de tempo, tomada de decisões rápidas e controle de recursos para lidar com uma variedade de situações de crise.\n\nNota: Este jogo faz parte da série 911 Operator.",
+   "summaryEnUs": "It's a simulation and management game where you take on the role of an emergency call center operator. Your job is to coordinate police, firefighters, and medical services in real time to handle accidents, fires, and crises. Quick decisions, managing multiple units, and constant pressure to save lives are key.\n\nNote: This game is part of the 911 Operator series.",
+   "contentTypes": [
+    "translation"
+   ],
+   "downloadUrl": "obf:v1:BR0YXR5bQU4KABVMXg8ZRAcOCUhaHCFGACUROXRVAVoMWkYGDi8iXgFBSBoHBycALlxsGxw9cjIoSzQUN0coClxBAlgCCB4uMw",
+   "coverUrl": "https://img-eshop.cdn.nintendo.net/i/dd98886cd23c520dd46d4ad2b2ca0b4a878ab13876a9c2ffdf8706a8cd9f822b.jpg",
+   "thumbnailUrl": "https://nekkk.github.io/mil-manager-delivery/thumbs/112-operator-ptbr.png",
+   "featured": false,
+   "variants": [],
+   "tags": [],
+   "iconUrl": "https://img-eshop.cdn.nintendo.net/i/7ac2445014badc66a58d632d44734ffaa405131687c8a9472e910800433119de.jpg",
+   "installTarget": "",
+   "intro": "Gerencie serviços de emergência em qualquer cidade do mundo!",
+   "compatibility": {},
+   "assetType": "translation-package",
+   "assetId": "aa95ba45c88023d83c34a81e6778e5cd"
+  }
+ ],
+ "thumbPackSha256": "sha256:adc1cb4d21bb7abbd3face15368e406303cd7f82f3c615e28605701d0f671280",
+ "thumbPackSize": 4230685
+}
