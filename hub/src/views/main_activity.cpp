@@ -6,17 +6,12 @@
 
 #include <cstdio>
 #include <cstdlib>
-#if defined(__SWITCH__)
-#include <switch.h>
-#endif
 
 #include "app/services.hpp"
 #include "views/widgets.hpp"
 
 namespace hub {
 void OfferUpdate(const updater::UpdateInfo& info);  // definido mais abaixo
-void OfferHomeShortcut();
-bool LaunchNro(const std::string& path);
 
 namespace {
 
@@ -555,58 +550,6 @@ void MainActivity::refreshDownloadsPage() {
     }
 }
 
-bool LaunchNro(const std::string& path) {
-#if defined(__SWITCH__)
-    if (!envHasNextLoad()) {
-        return false;
-    }
-    const std::string argv = "\"" + path + "\"";
-    if (R_FAILED(envSetNextLoad(path.c_str(), argv.c_str()))) {
-        return false;
-    }
-    diag::Step("abrindo " + path);
-    brls::Application::quit();
-    return true;
-#else
-    (void)path;
-    return false;
-#endif
-}
-
-// Atalho na tela inicial via sphaira (que já cria forwarders no próprio console).
-// O MIL Hub só encadeia a abertura do sphaira pelo loader de homebrew.
-void OfferHomeShortcut() {
-    static const char* kCandidates[] = {"sdmc:/switch/sphaira/sphaira.nro", "sdmc:/switch/sphaira.nro"};
-    std::string sphaira;
-    for (const char* path : kCandidates) {
-        if (std::FILE* file = std::fopen(path, "rb")) {
-            std::fclose(file);
-            sphaira = path;
-            break;
-        }
-    }
-    if (sphaira.empty()) {
-        auto* dialog = new brls::Dialog(
-            "O sphaira não foi encontrado no cartão.\n\nInstale o sphaira (github.com/NaGaa95/sphaira) em "
-            "/switch/sphaira/ e volte aqui. Ele cria o atalho (forwarder) do MIL Hub na tela inicial.");
-        dialog->addButton("OK", []() {});
-        dialog->open();
-        return;
-    }
-    auto* dialog = new brls::Dialog(
-        "O MIL Hub vai fechar e abrir o sphaira.\n\nNo sphaira: menu Homebrew → selecione MIL Hub → "
-        "\"Install Forwarder\". Depois o MIL Hub aparece na tela inicial do console.");
-    dialog->addButton("Abrir o sphaira", [sphaira]() {
-        if (!LaunchNro(sphaira)) {
-            auto* error = new brls::Dialog("Não foi possível abrir o sphaira a partir daqui. Abra-o pelo menu de homebrew.");
-            error->addButton("OK", []() {});
-            error->open();
-        }
-    });
-    dialog->addButton("Cancelar", []() {});
-    dialog->open();
-}
-
 void OfferUpdate(const updater::UpdateInfo& info) {
     std::string text = "Nova versão do MIL Hub disponível\n\nAtual: " + updater::CurrentLabel() + "\nNova: " + info.version +
                        " (build " + std::to_string(info.build) + ", " + info.commit + ")";
@@ -659,18 +602,6 @@ brls::View* MainActivity::buildAbout() {
     text->setWidth(1000);
     text->setMarginTop(16);
     column->addView(text);
-    auto* tip = MakeLabel(
-        "Atalho na tela inicial: o MIL Hub abre direto do menu do console (com mais memória que pelo Álbum) "
-        "criando um forwarder com o sphaira. O botão abaixo abre o sphaira; lá, no menu Homebrew, selecione "
-        "o MIL Hub e escolha \"Install Forwarder\".",
-        15, palette::muted(), true);
-    tip->setWidth(1000);
-    tip->setMarginTop(24);
-    column->addView(tip);
-    auto* shortcutRow = new brls::Box(brls::Axis::ROW);
-    shortcutRow->setMarginTop(12);
-    shortcutRow->addView(new PillButton("Criar atalho na tela inicial", false, []() { OfferHomeShortcut(); }));
-    column->addView(shortcutRow);
     auto* version = MakeLabel("MIL Hub " + updater::CurrentLabel(), 15, palette::muted());
     version->setMarginTop(24);
     column->addView(version);
