@@ -1,0 +1,33 @@
+# Navegação por todas as seções, busca e instalação de uma tradução.
+# Use com MIL_SIM_INSTALLED=tests/sim/installed-sample.json
+wait 20
+shot 01-traducoes
+press DOWN
+wait 5
+shot 02-modificacoes
+press DOWN
+wait 30
+shot 03-trapacas
+press DOWN
+wait 30
+shot 04-saves
+press DOWN
+wait 5
+shot 05-sobre
+press UP
+press UP
+press UP
+press UP
+wait 5
+shot 06-volta-traducoes
+type operator
+press PLUS
+wait 10
+shot 07-busca
+press RIGHT
+press A
+wait 10
+shot 08-confirmacao
+press A
+wait 120
+shot 09-apos-instalar

@@ -23,11 +23,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install host libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libcurl4-openssl-dev libarchive-dev libmbedtls-dev
+
       - name: Build and run host tests
         run: |
           cmake -S tests -B build-host -DCMAKE_BUILD_TYPE=Release
           cmake --build build-host -j"$(nproc)"
           ctest --test-dir build-host --output-on-failure
+
+      - name: Simulator smoke test (app real no PC, catálogo e pacote reais)
+        run: tests/sim/run-smoke.sh build-host/mil_sim sim-work
+
+      - name: Upload simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screens-${{ github.sha }}
+          path: |
+            sim-work/screens/*.png
+            sim-work/sim.log
+          if-no-files-found: warn
 
   switch:
     runs-on: ubuntu-latest

@@ -24,3 +24,32 @@ target_link_libraries(parse_benchmark PRIVATE mil_core)
 
 enable_testing()
 add_test(NAME core_tests COMMAND core_tests)
+
+# ---- Simulador: o app real rodando no PC com um shim da libnx ----------------
+option(MIL_BUILD_SIM "Compila o simulador de PC (precisa de curl, libarchive e mbedtls)" ON)
+if(MIL_BUILD_SIM)
+    find_package(CURL REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBARCHIVE REQUIRED libarchive)
+    find_library(MBEDCRYPTO_LIB mbedcrypto REQUIRED)
+
+    add_executable(mil_sim
+        ${MIL_ROOT}/src/main.cpp
+        ${MIL_ROOT}/src/app.cpp
+        ${MIL_ROOT}/src/config.cpp
+        ${MIL_ROOT}/src/graphics.cpp
+        ${MIL_ROOT}/src/http.cpp
+        ${MIL_ROOT}/src/installer.cpp
+        sim/platform_host.cpp
+        sim/switch_shim.cpp
+    )
+    target_include_directories(mil_sim PRIVATE
+        sim/include
+        ${MIL_ROOT}/external/font8x8
+        ${MIL_ROOT}/external/stb
+        ${LIBARCHIVE_INCLUDE_DIRS}
+    )
+    target_compile_definitions(mil_sim PRIVATE MIL_SIM=1)
+    target_compile_options(mil_sim PRIVATE -Wno-narrowing)
+    target_link_libraries(mil_sim PRIVATE mil_core CURL::libcurl ${LIBARCHIVE_LIBRARIES} ${MBEDCRYPTO_LIB} pthread)
+endif()
