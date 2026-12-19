@@ -4365,8 +4365,11 @@ std::string GetCatalogSourceLabel(const AppState& state) {
     if (activeSource->empty()) {
         return UiString(state, "ui.source.none", "Nenhuma fonte ativa", "No active source");
     }
-    if (*activeSource == kSwitchLocalIndexPath || *activeSource == kSwitchLocalCheatsIndexPath ||
-        *activeSource == kSwitchLocalSavesIndexPath) {
+    // Os caminhos "SwitchLocal" e os de cache são o mesmo arquivo; só no emulador
+    // ele vem da sincronização. No console é o cache do último download.
+    if (IsEmulatorEnvironment() &&
+        (*activeSource == kSwitchLocalIndexPath || *activeSource == kSwitchLocalCheatsIndexPath ||
+         *activeSource == kSwitchLocalSavesIndexPath)) {
         return UiString(state, "ui.source.emulator_sync", u8"Cat?logo sincronizado do emulador", "Emulator synchronized catalog");
     }
     if (*activeSource == kCatalogCachePath || *activeSource == kCheatsIndexCachePath || *activeSource == kSavesIndexCachePath) {
