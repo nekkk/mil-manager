@@ -3,6 +3,7 @@
 #include "app/diag.hpp"
 
 #include <atomic>
+#include <chrono>
 
 #include <sys/stat.h>
 
@@ -270,7 +271,7 @@ private:
         if (++attempts > 3 || job.alive.expired()) {
             return;
         }
-        jobs_.push_front(std::move(job));
+        jobs_.push_back(std::move(job));  // volta para o fim da fila
         wake_.notify_one();
     }
 
@@ -309,8 +310,9 @@ private:
                     return;
                 }
                 // LIFO: as imagens pedidas por último são as que estão na tela agora.
-                job = std::move(jobs_.back());
-                jobs_.pop_back();
+                // FIFO: os pedidos chegam na ordem em que as imagens aparecem na tela.
+                job = std::move(jobs_.front());
+                jobs_.pop_front();
             }
             if (job.alive.expired()) {
                 continue;
@@ -413,30 +415,75 @@ RemoteImage::RemoteImage() : alive_(std::make_shared<bool>(true)) {
 
 RemoteImage::~RemoteImage() { alive_.reset(); }
 
+namespace {
+// Orçamento de texturas por quadro: criar muitas de uma vez trava a rolagem.
+constexpr int kUploadsPerFrame = 2;
+int g_uploadsLeft = kUploadsPerFrame;
+std::chrono::steady_clock::time_point g_budgetReset;
+
+bool TakeUploadBudget() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - g_budgetReset > std::chrono::milliseconds(12)) {  // novo quadro
+        g_budgetReset = now;
+        g_uploadsLeft = kUploadsPerFrame;
+    }
+    if (g_uploadsLeft <= 0) {
+        return false;
+    }
+    --g_uploadsLeft;
+    return true;
+}
+}  // namespace
+
 void RemoteImage::setUrl(const std::string& url, int maxWidth, int maxHeight) {
     if (url.empty() || url == url_) {
         return;
     }
     url_ = url;
+    maxWidth_ = maxWidth;
+    maxHeight_ = maxHeight;
     alive_ = std::make_shared<bool>(true);  // invalida pedidos anteriores desta view
-    Job job;
-    job.url = url;
-    job.maxWidth = maxWidth;
-    job.maxHeight = maxHeight;
-    job.alive = alive_;
-    job.done = [this](std::shared_ptr<Decoded> decoded) {
-        NVGcontext* vg = brls::Application::getNVGContext();
+    readyDecoded_.reset();
+    // Já decodificada nesta sessão: entra na fila de texturas sem tocar na rede/SD.
+    if (auto cached = MemoryCache::instance().get(MemoryKey(url, maxWidth, maxHeight))) {
+        readyDecoded_ = cached;
+        requested_ = true;
+        return;
+    }
+    requested_ = false;  // pedido só quando aparecer na tela (ver draw)
+}
+
+void RemoteImage::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+                       brls::FrameContext* ctx) {
+    if (readyDecoded_ && TakeUploadBudget()) {
+        auto decoded = std::static_pointer_cast<Decoded>(readyDecoded_);
+        readyDecoded_.reset();
         const int texture = nvgCreateImageRGBA(vg, decoded->width, decoded->height, 0, decoded->rgba.data());
         if (texture > 0) {
             innerSetImage(texture);
         }
-    };
-    // Já decodificada nesta sessão: aparece na hora, sem passar pela fila.
-    if (auto cached = MemoryCache::instance().get(MemoryKey(url, maxWidth, maxHeight))) {
-        job.done(cached);
-        return;
     }
-    ImageQueue::instance().push(std::move(job));
+    if (!requested_) {
+        // Visível ou a até meia tela de distância (pré-carrega o próximo trecho da rolagem).
+        const float marginX = brls::Application::contentWidth * 0.5f;
+        const float marginY = brls::Application::contentHeight * 0.5f;
+        const bool nearScreen = x + width > -marginX && x < brls::Application::contentWidth + marginX &&
+                                y + height > -marginY && y < brls::Application::contentHeight + marginY;
+        if (nearScreen) {
+            requested_ = true;
+            Job job;
+            job.url = url_;
+            job.maxWidth = maxWidth_;
+            job.maxHeight = maxHeight_;
+            job.alive = alive_;
+            job.done = [this](std::shared_ptr<Decoded> decoded) {
+                readyDecoded_ = decoded;  // a textura é criada no próximo draw, com orçamento
+
+            };
+            ImageQueue::instance().push(std::move(job));
+        }
+    }
+    brls::Image::draw(vg, x, y, width, height, style, ctx);
 }
 
 void CancelPendingImages() { ImageQueue::instance().clear(); }

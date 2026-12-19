@@ -6,6 +6,7 @@
 #include <curl/curl.h>
 
 #include "app/diag.hpp"
+#include "app/updater.hpp"
 
 #include "views/main_activity.hpp"
 
@@ -17,6 +18,10 @@ int main(int argc, char* argv[]) {
     }
 
     hub::diag::Start();
+    if (argc > 0 && argv[0]) {
+        hub::updater::SetExecutablePath(argv[0]);
+    }
+    hub::diag::Step("MIL Hub " + hub::updater::CurrentLabel() + " em " + hub::updater::ExecutablePath());
     // Inicializa o curl uma única vez, na thread principal, antes de qualquer
     // thread de rede (curl_global_init não é seguro entre threads).
     hub::diag::Step(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? "curl ok" : "curl_global_init falhou");

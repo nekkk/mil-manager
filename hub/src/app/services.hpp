@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <thread>
 #include <vector>
 
@@ -66,7 +67,8 @@ public:
 private:
     CatalogStore() = default;
     bool loadSync(std::string& message);
-    void buildDerivedEntries();
+    void buildDerivedEntries(const mil::CheatsIndex& cheats, const mil::SavesIndex& saves,
+                             std::vector<mil::CatalogEntry>& cheatEntries, std::vector<mil::CatalogEntry>& saveEntries) const;
 
     mil::AppConfig config_;
     mil::CatalogIndex catalog_;
@@ -76,6 +78,7 @@ private:
     std::string statusNote_;
     std::atomic<bool> loaded_{false};
 
+    std::unordered_map<std::string, std::size_t> installedIndex_;
     mil::CheatsIndex cheats_;
     mil::SavesIndex saves_;
     std::string cheatsSource_;

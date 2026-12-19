@@ -81,7 +81,8 @@ jobs:
 
       - name: Build MIL Hub (Switch)
         run: |
-          cmake -S hub -B build-hub -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE=Release
+          cmake -S hub -B build-hub -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE=Release \
+            -DMIL_HUB_BUILD=${{ github.run_number }} -DMIL_HUB_COMMIT=$(echo "$GITHUB_SHA" | cut -c1-7)
           cmake --build build-hub --target mil_hub.nro -j"$(nproc)"
 
       - name: Upload MIL Hub NRO
@@ -109,6 +110,57 @@ jobs:
           path: build-hub/mil_hub.elf
           retention-days: 30
           if-no-files-found: error
+
+  # Publica o build no release "hub-next" (pré-release: não vira o "latest" do
+  # repositório nem afeta o app 1.0). O MIL Hub lê o latest.json para se atualizar.
+  hub-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
+    needs: [host-tests, hub-switch, hub-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: hub-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mil_hub-${{ github.sha }}
+          path: out
+
+      - name: Gerar latest.json
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = open("out/mil_hub.nro", "rb").read()
+          notes = (os.environ.get("COMMIT_MESSAGE") or "").splitlines()[0][:200]
+          json.dump({
+              "channel": "next",
+              "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "version": "2.0.0",
+              "commit": os.environ["GITHUB_SHA"][:7],
+              "nroUrl": "https://github.com/${{ github.repository }}/releases/download/hub-next/mil_hub.nro",
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "size": len(data),
+              "notes": notes,
+          }, open("out/latest.json", "w"), ensure_ascii=False, indent=2)
+          print(open("out/latest.json").read())
+          PY
+
+      - name: Publicar no release hub-next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view hub-next >/dev/null 2>&1; then
+            gh release create hub-next --prerelease --target "$GITHUB_SHA" \
+              --title "MIL Hub (next)" --notes "Builds de teste do MIL Hub. O app se atualiza sozinho a partir daqui."
+          fi
+          # NRO primeiro, latest.json por último: quem ler o json já encontra o NRO novo.
+          gh release upload hub-next out/mil_hub.nro --clobber
+          gh release upload hub-next out/latest.json --clobber
 
   hub-desktop:
     runs-on: ubuntu-latest

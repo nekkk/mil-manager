@@ -164,6 +164,50 @@ EntryCard::EntryCard(const mil::CatalogEntry& entry, float width, float height) 
     addGestureRecognizer(new brls::TapGestureRecognizer(this));
 }
 
+IconCard::IconCard(const mil::CatalogEntry& entry) {
+    setWidth(kWidth);
+    setHeight(kHeight);
+    setMarginRight(18);
+    setPadding(12, 12, 10, 12);
+    setCornerRadius(12);
+    setHighlightCornerRadius(14);
+    setBackgroundColor(palette::surface());
+    setFocusable(true);
+    setAxis(brls::Axis::COLUMN);
+    setAlignItems(brls::AlignItems::CENTER);
+
+    constexpr float kIcon = kWidth - 24;
+    auto* image = new RemoteImage();
+    image->setWidth(kIcon);
+    image->setHeight(kIcon);
+    image->setCornerRadius(10);
+    image->setUrl(!entry.iconUrl.empty() ? entry.iconUrl : entry.thumbnailUrl, static_cast<int>(kIcon), static_cast<int>(kIcon));
+    addView(image);
+
+    auto* title = MakeLabel(entry.name, 14, palette::text(), true);
+    title->setWidth(kIcon);
+    title->setLineHeight(1.2f);
+    title->setMarginTop(8);
+    title->setHeight(36);  // até 2 linhas
+    addView(title);
+
+    if (CatalogStore::instance().isInstalled(entry)) {
+        auto* badge = MakeChip(entry.section == mil::ContentSection::SaveGames ? "Aplicado" : "Instalado", palette::ok(),
+                               palette::accentText());
+        badge->setPositionType(brls::PositionType::ABSOLUTE);
+        badge->setPositionTop(16);
+        badge->setPositionLeft(16);
+        addView(badge);
+    }
+
+    const std::string id = entry.id;
+    registerClickAction([id](brls::View*) {
+        OpenDetails(id);
+        return true;
+    });
+    addGestureRecognizer(new brls::TapGestureRecognizer(this));
+}
+
 brls::Box* MakeCarouselRow(const std::string& title, const std::vector<const mil::CatalogEntry*>& entries, float cardWidth,
                            float cardHeight) {
     auto* row = new brls::Box(brls::Axis::COLUMN);

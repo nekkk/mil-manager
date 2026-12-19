@@ -94,6 +94,15 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${HUB_INCLUDES})
 target_compile_options(${PROJECT_NAME} PRIVATE -ffunction-sections -fdata-sections ${APP_PLATFORM_OPTION})
 target_link_libraries(${PROJECT_NAME} PRIVATE borealis ${APP_PLATFORM_LIB})
 
+# Identidade do build (mostrada em "Sobre" e usada pela atualização automática).
+# No CI: -DMIL_HUB_BUILD=<número da execução> -DMIL_HUB_COMMIT=<hash curto>.
+set(MIL_HUB_BUILD "0" CACHE STRING "Número do build (0 = local)")
+set(MIL_HUB_COMMIT "local" CACHE STRING "Commit do build")
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    MIL_HUB_BUILD=${MIL_HUB_BUILD}
+    MIL_HUB_COMMIT="${MIL_HUB_COMMIT}"
+    MIL_HUB_VERSION="${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_ALTER}")
+
 if (PLATFORM_DESKTOP)
     add_custom_target(${PROJECT_NAME}.data
         COMMAND "${CMAKE_COMMAND}" -E copy_directory ${PROJECT_RESOURCES} ${CMAKE_CURRENT_BINARY_DIR}/resources)

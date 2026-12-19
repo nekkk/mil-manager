@@ -64,6 +64,15 @@ private:
     std::string entryId_;
 };
 
+// Card compacto com ícone quadrado (trapaças/saves): ícones são leves e, para
+// jogos instalados, vêm do próprio console, sem rede.
+class IconCard : public brls::Box {
+public:
+    static constexpr float kWidth = 180;
+    static constexpr float kHeight = 236;
+    explicit IconCard(const mil::CatalogEntry& entry);
+};
+
 // Linha com título e cards rolando na horizontal.
 brls::Box* MakeCarouselRow(const std::string& title, const std::vector<const mil::CatalogEntry*>& entries,
                            float cardWidth, float cardHeight);

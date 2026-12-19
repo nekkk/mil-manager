@@ -1,6 +1,7 @@
 #include "views/main_activity.hpp"
 
 #include "app/diag.hpp"
+#include "app/updater.hpp"
 
 #include <cstdlib>
 
@@ -8,6 +9,7 @@
 #include "views/widgets.hpp"
 
 namespace hub {
+void OfferUpdate(const updater::UpdateInfo& info);  // definido mais abaixo
 
 namespace {
 
@@ -113,6 +115,9 @@ void MainActivity::onContentAvailable() {
         showPage(startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : Page::Home);
         if (const char* open = std::getenv("MIL_HUB_OPEN_DETAILS")) {
             OpenDetails(open);
+        }
+        if (ok) {
+            updater::CheckAsync([](const updater::UpdateInfo& info) { OfferUpdate(info); });
         }
     });
     refreshTopBar();
@@ -431,14 +436,14 @@ brls::View* MainActivity::buildExtras(Page page) {
                                palette::muted());
         none->setMarginBottom(14);
         column->addView(none);
-        // Amostra pequena: as artes destes títulos vêm em tamanho cheio do eShop.
-        for (std::size_t i = 0; i < all.size() && shown.size() < 12; ++i) {
-            if (!all[i].coverUrl.empty()) {
+        // Amostra pequena (sem jogos instalados detectados, ex. no emulador).
+        for (std::size_t i = 0; i < all.size() && shown.size() < 18; ++i) {
+            if (!all[i].iconUrl.empty()) {
                 shown.push_back(&all[i]);
             }
         }
     }
-    constexpr int kPerRow = 3;
+    constexpr int kPerRow = 6;
     brls::Box* row = nullptr;
     for (std::size_t i = 0; i < shown.size(); ++i) {
         if (i % kPerRow == 0) {
@@ -446,7 +451,7 @@ brls::View* MainActivity::buildExtras(Page page) {
             row->setMarginBottom(18);
             column->addView(row);
         }
-        row->addView(new EntryCard(*shown[i], kCardWidth + 22, kCardHeight + 12));
+        row->addView(new IconCard(*shown[i]));
     }
     return MakeVerticalScroller(column);
 }
@@ -543,6 +548,44 @@ void MainActivity::refreshDownloadsPage() {
     }
 }
 
+void OfferUpdate(const updater::UpdateInfo& info) {
+    std::string text = "Nova versão do MIL Hub disponível\n\nAtual: " + updater::CurrentLabel() + "\nNova: " + info.version +
+                       " (build " + std::to_string(info.build) + ", " + info.commit + ")";
+    if (!info.notes.empty()) {
+        text += "\n\n" + info.notes;
+    }
+    auto* dialog = new brls::Dialog(text);
+    dialog->addButton("Atualizar agora", [info]() {
+        auto* progress = new brls::Dialog("Baixando a atualização...");
+        progress->setCancelable(false);
+        progress->open();
+        brls::async([info, progress]() {
+            std::string error;
+            const bool ok = updater::Install(
+                info,
+                [](std::uint64_t, std::uint64_t) {},
+                error);
+            brls::sync([ok, error, progress]() {
+                progress->close([ok, error]() {
+                    auto* done = new brls::Dialog(ok ? "Atualização instalada.\n\nFeche e abra o MIL Hub de novo para usar a nova versão."
+                                                     : "Não foi possível atualizar:\n" + error);
+                    if (ok) {
+                        done->addButton("Fechar o MIL Hub", []() { brls::Application::quit(); });
+                        done->setCancelable(false);
+                    } else {
+                        done->addButton("OK", []() {});
+                    }
+                    done->open();
+                });
+            });
+        });
+    });
+    dialog->addButton("Depois", []() {});
+    const int build = info.build;
+    dialog->addButton("Ignorar esta versão", [build]() { updater::SkipBuild(build); });
+    dialog->open();
+}
+
 brls::View* MainActivity::buildAbout() {
     auto* column = new brls::Box(brls::Axis::COLUMN);
     column->setPadding(20, 40, 30, 40);
@@ -557,6 +600,16 @@ brls::View* MainActivity::buildAbout() {
     text->setWidth(1000);
     text->setMarginTop(16);
     column->addView(text);
+    auto* tip = MakeLabel(
+        "Dica: para abrir o MIL Hub direto da tela inicial do console (com mais memória que pelo Álbum), crie um "
+        "atalho (forwarder) com o sphaira: no menu Homebrew, selecione o MIL Hub e escolha \"Install Forwarder\".",
+        15, palette::muted(), true);
+    tip->setWidth(1000);
+    tip->setMarginTop(24);
+    column->addView(tip);
+    auto* version = MakeLabel("MIL Hub " + updater::CurrentLabel(), 15, palette::muted());
+    version->setMarginTop(24);
+    column->addView(version);
     auto* note = MakeLabel(CatalogStore::instance().statusNote(), 14, palette::muted(), true);
     note->setWidth(1000);
     note->setMarginTop(24);

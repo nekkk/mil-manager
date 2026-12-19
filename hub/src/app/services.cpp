@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <unordered_map>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 
@@ -116,6 +118,13 @@ bool CatalogStore::loadSync(std::string& message) {
     catalog_ = std::move(parsed);
     diag::Step("catálogo: " + std::to_string(catalog_.entries.size()) + " entradas; lendo jogos instalados");
     installed_ = mil::LoadInstalledTitles(config_, &catalog_, statusNote_);
+    installedIndex_.clear();
+    for (std::size_t i = 0; i < installed_.size(); ++i) {
+        installedIndex_.emplace(Lower(installed_[i].titleIdHex), i);
+        if (!installed_[i].baseTitleIdHex.empty()) {
+            installedIndex_.emplace(Lower(installed_[i].baseTitleIdHex), i);
+        }
+    }
     diag::Step("jogos instalados: " + std::to_string(installed_.size()) + " (" + statusNote_ + ")");
     receipts_ = mil::LoadInstallReceipts(note);
     diag::Step("recibos: " + std::to_string(receipts_.size()));
@@ -213,13 +222,10 @@ const mil::InstalledTitle* CatalogStore::installedTitleFor(const mil::CatalogEnt
     if (entry.titleId.empty()) {
         return nullptr;
     }
-    const std::string id = Lower(entry.titleId);
-    for (const auto& title : installed_) {
-        if (Lower(title.titleIdHex) == id || Lower(title.baseTitleIdHex) == id) {
-            return &title;
-        }
-    }
-    return nullptr;
+    // Índice montado ao carregar (era uma busca linear com cópias de string a cada
+    // card; com milhares de títulos de trapaças isso pesava no console).
+    auto it = installedIndex_.find(Lower(entry.titleId));
+    return it == installedIndex_.end() ? nullptr : &installed_[it->second];
 }
 
 const mil::InstallReceipt* CatalogStore::receiptFor(const mil::CatalogEntry& entry) const {
@@ -255,6 +261,8 @@ struct ExtrasResult {
     std::string message;
     mil::CheatsIndex cheats;
     mil::SavesIndex saves;
+    std::vector<mil::CatalogEntry> cheatEntries;
+    std::vector<mil::CatalogEntry> saveEntries;
     std::string cheatsSource;
     std::string savesSource;
 };
@@ -298,13 +306,19 @@ void CatalogStore::loadExtrasAsync(std::function<void(bool, const std::string&)>
         }
         result->ok = !result->cheats.titles.empty() || !result->saves.titles.empty();
         result->message = problems.empty() ? "ok" : problems;
+        diag::Step("trapaças: " + std::to_string(result->cheats.titles.size()) + " títulos; saves: " +
+                   std::to_string(result->saves.titles.size()));
+        // Monta as entradas aqui, fora da thread da interface (são milhares).
+        buildDerivedEntries(result->cheats, result->saves, result->cheatEntries, result->saveEntries);
+        diag::Step("trapaças/saves: entradas montadas");
         brls::sync([this, onDone, result]() {
             // Troca na thread da interface: as telas só leem estes vetores aqui.
             cheats_ = std::move(result->cheats);
             saves_ = std::move(result->saves);
             cheatsSource_ = result->cheatsSource;
             savesSource_ = result->savesSource;
-            buildDerivedEntries();
+            cheatEntries_ = std::move(result->cheatEntries);
+            saveEntries_ = std::move(result->saveEntries);
             extrasLoading_ = false;
             extrasLoaded_ = result->ok;
             onDone(result->ok, result->message);
@@ -312,15 +326,19 @@ void CatalogStore::loadExtrasAsync(std::function<void(bool, const std::string&)>
     });
 }
 
-void CatalogStore::buildDerivedEntries() {
-    const auto metadataFor = [this](const std::string& titleId) -> const mil::CatalogEntry* {
-        const std::string id = Lower(titleId);
-        for (const auto& entry : catalog_.entries) {
-            if (Lower(entry.titleId) == id) {
-                return &entry;
-            }
+void CatalogStore::buildDerivedEntries(const mil::CheatsIndex& cheats, const mil::SavesIndex& saves,
+                                       std::vector<mil::CatalogEntry>& cheatEntries,
+                                       std::vector<mil::CatalogEntry>& saveEntries) const {
+    // Índice Title ID -> entrada do catálogo (antes: busca linear para cada título).
+    std::unordered_map<std::string, const mil::CatalogEntry*> metadata;
+    for (const auto& entry : catalog_.entries) {
+        if (!entry.titleId.empty()) {
+            metadata.emplace(Lower(entry.titleId), &entry);
         }
-        return nullptr;
+    }
+    const auto metadataFor = [&metadata](const std::string& titleId) -> const mil::CatalogEntry* {
+        auto it = metadata.find(Lower(titleId));
+        return it == metadata.end() ? nullptr : it->second;
     };
     const auto fillVisuals = [&](mil::CatalogEntry& entry, const std::string& titleId, const std::string& iconUrl,
                                  const std::string& bannerUrl) {
@@ -339,17 +357,21 @@ void CatalogStore::buildDerivedEntries() {
         if (entry.thumbnailUrl.empty()) {
             entry.thumbnailUrl = entry.iconUrl;
         }
-        // Sem arte publicada: usa o ícone do próprio jogo instalado, se houver.
-        if (entry.coverUrl.empty() && entry.iconUrl.empty()) {
-            if (const mil::InstalledTitle* installed = installedTitleFor(entry)) {
+        // Jogo instalado: o ícone e o nome vêm do próprio console (sem rede, e
+        // alguns títulos de trapaças só têm o Title ID como nome no índice).
+        if (const mil::InstalledTitle* installed = installedTitleFor(entry)) {
+            if (!installed->localIconPath.empty()) {
                 entry.iconUrl = entry.thumbnailUrl = installed->localIconPath;
+            }
+            if (!installed->name.empty() && (entry.name.empty() || Lower(entry.name) == Lower(entry.titleId))) {
+                entry.name = installed->name;
             }
         }
     };
 
-    cheatEntries_.clear();
-    cheatEntries_.reserve(cheats_.titles.size());
-    for (const auto& title : cheats_.titles) {
+    cheatEntries.clear();
+    cheatEntries.reserve(cheats.titles.size());
+    for (const auto& title : cheats.titles) {
         mil::CatalogEntry entry;
         entry.section = mil::ContentSection::Cheats;
         entry.titleId = Lower(title.titleId);
@@ -362,12 +384,12 @@ void CatalogStore::buildDerivedEntries() {
                             "Elas ficam em atmosphere/contents/<Title ID>/cheats e são ativadas pelo menu do Atmosphère "
                             "(ou pelo emulador).";
         fillVisuals(entry, title.titleId, title.iconUrl, title.bannerUrl);
-        cheatEntries_.push_back(std::move(entry));
+        cheatEntries.push_back(std::move(entry));
     }
 
-    saveEntries_.clear();
-    saveEntries_.reserve(saves_.titles.size());
-    for (const auto& title : saves_.titles) {
+    saveEntries.clear();
+    saveEntries.reserve(saves.titles.size());
+    for (const auto& title : saves.titles) {
         mil::CatalogEntry entry;
         entry.section = mil::ContentSection::SaveGames;
         entry.titleId = Lower(title.titleId);
@@ -387,11 +409,15 @@ void CatalogStore::buildDerivedEntries() {
         entry.summaryPtBr = "Saves reunidos de repositórios públicos. Antes de aplicar, o save atual do jogo é guardado "
                             "em backup; \"Restaurar original\" devolve exatamente o que havia antes.";
         fillVisuals(entry, title.titleId, title.iconUrl, title.bannerUrl);
-        saveEntries_.push_back(std::move(entry));
+        saveEntries.push_back(std::move(entry));
     }
-    const auto byName = [](const mil::CatalogEntry& a, const mil::CatalogEntry& b) { return Lower(a.name) < Lower(b.name); };
-    std::sort(cheatEntries_.begin(), cheatEntries_.end(), byName);
-    std::sort(saveEntries_.begin(), saveEntries_.end(), byName);
+    const auto byName = [](const mil::CatalogEntry& a, const mil::CatalogEntry& b) {
+        return std::lexicographical_compare(a.name.begin(), a.name.end(), b.name.begin(), b.name.end(), [](char x, char y) {
+            return std::tolower(static_cast<unsigned char>(x)) < std::tolower(static_cast<unsigned char>(y));
+        });
+    };
+    std::sort(cheatEntries.begin(), cheatEntries.end(), byName);
+    std::sort(saveEntries.begin(), saveEntries.end(), byName);
 }
 
 std::vector<const mil::CatalogEntry*> CatalogStore::extrasForInstalledGames(mil::ContentSection section) const {

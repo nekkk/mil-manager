@@ -3,7 +3,16 @@
 Itens pedidos para depois de estabilizar o MIL Hub no console. Nada aqui está
 implementado ainda; cada item tem o desenho proposto e os pontos em aberto.
 
-## 1. Atualização automática do app
+## 1. Atualização automática do app — IMPLEMENTADO (build CI ≥ este commit)
+
+Implementado em `hub/src/app/updater.*` e no job `hub-publish` do CI: cada push na
+`next` publica `mil_hub.nro` + `latest.json` no pré-release `hub-next`. O Hub
+compara o número do build, pergunta (Atualizar agora / Depois / Ignorar esta
+versão), baixa para `/switch/mil_hub/update/`, confere SHA-256, tamanho e o NACP
+"MIL Hub", guarda cópia, grava por cima e confere de novo (restaura se falhar) —
+mesmo procedimento do sphaira. Builds locais (build 0) não consultam.
+
+Desenho original:
 
 Objetivo: quando sair um release novo, o Hub avisa com um popup e, se o usuário
 aceitar, baixa e troca o próprio `.nro`.
@@ -50,6 +59,12 @@ Pontos em aberto antes de implementar:
   `.nro`, para não confundir saves/cache.
 - **Desinstalar/atualizar:** o forwarder não precisa mudar quando o `.nro` atualiza
   (ele só aponta para o arquivo), então combina com o item 1.
+
+Atualização (pesquisa no sphaira e hb-appstore): o sphaira cria forwarders no
+próprio console, montando os NCAs com as chaves do console. Implementar isso aqui
+envolve manipular chaves e criptografia do console, o que fica fora do que fazemos
+neste projeto. Por enquanto o "Sobre" orienta a criar o atalho pelo sphaira
+(menu Homebrew → MIL Hub → Install Forwarder), que já faz isso com segurança.
 
 Ordem sugerida: primeiro o item 1 (não depende de sigpatches e resolve a
 distribuição), depois o item 2.
