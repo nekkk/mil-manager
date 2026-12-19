@@ -1,7 +1,7 @@
 # Instala uma tradução com a rede lenta, cancela com B no meio do download.
-# Use com MIL_SIM_MAX_RECV_BPS=20000 e MIL_SIM_INSTALLED=tests/sim/installed-sample.json
+# Use com MIL_SIM_MAX_RECV_BPS=2000 (pacote de ~22 KB leva ~11 s) e MIL_SIM_INSTALLED=tests/sim/installed-sample.json
 wait 20
-type operator
+type police
 press PLUS
 wait 5
 press RIGHT

@@ -20,7 +20,7 @@ press UP
 press UP
 wait 5
 shot 06-volta-traducoes
-type operator
+type police
 press PLUS
 wait 10
 shot 07-busca
