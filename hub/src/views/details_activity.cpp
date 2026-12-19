@@ -119,17 +119,9 @@ brls::View* DetailsActivity::createContentView() {
     shade->setHeight(420);
     root->addView(shade);
 
-    // Cabeçalho
-    auto* header = new brls::Box(brls::Axis::ROW);
-    header->setHeight(64);
-    header->setPadding(0, 40, 0, 40);
-    header->setAlignItems(brls::AlignItems::CENTER);
-    // Só o atalho de voltar: o nome já aparece em destaque logo abaixo.
-    header->addView(MakeChip("B  Voltar", palette::surfaceStrong(), palette::text()));
-    root->addView(header);
-
+    // Sem cabeçalho: o "B Voltar" já está na barra de baixo e o nome aparece logo abaixo.
     auto* scrollContent = new brls::Box(brls::Axis::COLUMN);
-    scrollContent->setPadding(10, 40, 40, 40);
+    scrollContent->setPadding(32, 40, 40, 40);
 
     // Linha principal: texto + painel de informações
     auto* main = new brls::Box(brls::Axis::ROW);
@@ -161,6 +153,7 @@ brls::View* DetailsActivity::createContentView() {
 
     auto* buttons = new brls::Box(brls::Axis::ROW);
     buttons->setMarginTop(22);
+    buttons->setAlignItems(brls::AlignItems::CENTER);
     const std::string id = entry->id;
     actionButton_ = new PillButton("Instalar", true, [this, id]() {
         const mil::CatalogEntry* current = FindEntry(id);
@@ -187,11 +180,12 @@ brls::View* DetailsActivity::createContentView() {
     });
     // largura mínima vem do padding do botão
     buttons->addView(actionButton_);
-    left->addView(buttons);
-
+    // Situação ao lado do botão (antes ficava embaixo, empurrando o resto).
     statusLabel_ = MakeLabel("", 15, palette::muted());
-    statusLabel_->setMarginTop(12);
-    left->addView(statusLabel_);
+    statusLabel_->setMarginLeft(18);
+    statusLabel_->setShrink(1);
+    buttons->addView(statusLabel_);
+    left->addView(buttons);
     progressTrack_ = new brls::Box(brls::Axis::ROW);
     progressTrack_->setHeight(6);
     progressTrack_->setWidth(420);
@@ -279,39 +273,23 @@ brls::View* DetailsActivity::createContentView() {
     main->addView(panel);
     scrollContent->addView(main);
 
-    // Builds de trapaça / variantes de save
+    // Builds de trapaça / variantes de save e "Sobre" ficam na coluna da esquerda,
+    // logo abaixo da descrição e dos botões (o painel da direita segue ao lado).
     if (entry->section == mil::ContentSection::Cheats) {
-        addCheatBuilds(scrollContent, *entry);
+        addCheatBuilds(left, *entry);
     } else if (entry->section == mil::ContentSection::SaveGames) {
-        addSaveVariants(scrollContent, *entry);
+        addSaveVariants(left, *entry);
     }
 
-    // Sobre
     const std::string summary = Coalesce(entry->summaryPtBr, entry->summary);
     if (!summary.empty()) {
-        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre", 22, palette::text());
-        aboutTitle->setMarginTop(30);
-        aboutTitle->setMarginBottom(10);
-        scrollContent->addView(aboutTitle);
-        auto* about = MakeLabel(summary, 17, palette::muted(), true);
-        about->setWidth(1180);
-        scrollContent->addView(about);
-    }
-
-    // Mídia
-    if (!entry->coverUrl.empty()) {
-        auto* mediaTitle = MakeLabel("Mídia", 22, palette::text());
-        mediaTitle->setMarginTop(30);
-        mediaTitle->setMarginBottom(10);
-        scrollContent->addView(mediaTitle);
-        auto* media = new RemoteImage();
-        media->setWidth(640);
-        media->setHeight(360);
-        media->setCornerRadius(12);
-        media->setUrl(entry->coverUrl, 640, 360);
-        media->setFocusable(true);
-        media->setHighlightCornerRadius(12);
-        scrollContent->addView(media);
+        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre", 20, palette::text());
+        aboutTitle->setMarginTop(26);
+        aboutTitle->setMarginBottom(6);
+        left->addView(aboutTitle);
+        auto* about = MakeLabel(summary, 16, palette::muted(), true);
+        about->setWidth(760);
+        left->addView(about);
     }
 
     auto* scroller = new brls::ScrollingFrame();
@@ -419,7 +397,7 @@ void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEnt
     container->addView(title);
     auto* hint = MakeLabel("Cada atualização do jogo tem um build diferente; trapaças de outro build normalmente não funcionam.",
                            15, palette::muted(), true);
-    hint->setWidth(1180);
+    hint->setWidth(760);
     hint->setMarginBottom(12);
     container->addView(hint);
     const mil::InstalledTitle* installed = store.installedTitleFor(entry);

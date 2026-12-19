@@ -63,9 +63,14 @@ void Start() {
     mkdir(kDir, 0777);
     {
         std::lock_guard<std::mutex> lock(g_mutex);
+        // Guarda o log da execução anterior (útil quando o app fechou com erro e
+        // foi reaberto antes de alguém copiar o hub.log).
+        std::remove("sdmc:/switch/mil_hub/hub.prev.log");
+        std::rename(kLogPath, "sdmc:/switch/mil_hub/hub.prev.log");
         g_log = std::fopen(kLogPath, "w");
     }
-    std::remove(kCrashPath);
+    std::remove("sdmc:/switch/mil_hub/crash.prev.log");
+    std::rename(kCrashPath, "sdmc:/switch/mil_hub/crash.prev.log");
     std::set_terminate(OnTerminate);
     // Mensagens do borealis (incluindo erros fatais da interface) em arquivo próprio.
     if (std::FILE* borealisLog = std::fopen(kBorealisLogPath, "w")) {

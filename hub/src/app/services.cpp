@@ -15,6 +15,7 @@
 #include <borealis.hpp>
 
 #include "app/diag.hpp"
+#include "app/threads.hpp"
 #include "mil/catalog.hpp"
 #include "mil/cheats.hpp"
 #include "mil/savegames.hpp"
@@ -87,7 +88,7 @@ CatalogStore& CatalogStore::instance() {
 }
 
 void CatalogStore::loadAsync(std::function<void(bool, const std::string&)> onDone) {
-    brls::async([this, onDone]() {
+    RunHeavy([this, onDone]() {
         std::string message;
         const bool ok = loadSync(message);
         brls::sync([onDone, ok, message]() { onDone(ok, message); });
@@ -287,7 +288,7 @@ void CatalogStore::loadExtrasAsync(std::function<void(bool, const std::string&)>
     }
     extrasLoading_ = true;
     const std::string catalogSource = source_;
-    brls::async([this, onDone, catalogSource]() {
+    RunHeavy([this, onDone, catalogSource]() {
         auto result = std::make_shared<ExtrasResult>();
         std::string body;
         std::string error;
@@ -478,14 +479,17 @@ DownloadManager& DownloadManager::instance() {
     return manager;
 }
 
-DownloadManager::DownloadManager() : worker_([this]() { workerMain(); }) { diag::Step("fila de downloads iniciada"); }
+DownloadManager::DownloadManager() {
+    worker_ = std::make_unique<BigThread>([this]() { workerMain(); }, 1024 * 1024);
+    diag::Step("fila de downloads iniciada");
+}
 
 DownloadManager::~DownloadManager() {
     stop_ = true;
     cancelCurrent_ = true;
     wake_.notify_all();
-    if (worker_.joinable()) {
-        worker_.join();
+    if (worker_) {
+        worker_.reset();  // join
     }
 }
 

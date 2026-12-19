@@ -11,7 +11,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <memory>
 #include <string>
+
+#include "app/threads.hpp"
 #include <unordered_map>
 #include <thread>
 #include <vector>
@@ -155,7 +158,7 @@ private:
     std::uint64_t currentId_ = 0;
     std::atomic<bool> cancelCurrent_{false};
     std::atomic<bool> stop_{false};
-    std::thread worker_;
+    std::unique_ptr<BigThread> worker_;  // pilha de 1 MB (instalação: libarchive, saves, TLS)
 
     std::mutex listenersMutex_;
     std::vector<std::pair<std::size_t, Listener>> listeners_;

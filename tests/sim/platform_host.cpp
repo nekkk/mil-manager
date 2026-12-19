@@ -64,6 +64,7 @@ std::vector<InstalledTitle> LoadInstalledTitles(const AppConfig&, const CatalogI
         title.applicationId = std::strtoull(title.titleIdHex.c_str(), nullptr, 16);
         title.name = text("name");
         title.buildIdHex = text("buildId");
+        title.localIconPath = text("icon");
         titles.push_back(title);
     }
     note = "Simulador: títulos de MIL_SIM_INSTALLED.";

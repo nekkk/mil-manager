@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "app/diag.hpp"
+#include "app/threads.hpp"
 #include "mil/http.hpp"
 #include "picojson.h"
 
@@ -173,7 +174,7 @@ void CheckAsync(std::function<void(const UpdateInfo&)> onAvailable) {
         diag::Step("atualização: build local, sem verificação");
         return;
     }
-    brls::async([onAvailable]() {
+    RunHeavy([onAvailable]() {
         mil::HttpResponse response;
         std::string error;
         // MIL_HUB_UPDATE_URL: só para testes no PC (aponta para um latest.json local).

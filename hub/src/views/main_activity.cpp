@@ -1,6 +1,7 @@
 #include "views/main_activity.hpp"
 
 #include "app/diag.hpp"
+#include "app/threads.hpp"
 #include "app/updater.hpp"
 
 #include <cstdlib>
@@ -559,7 +560,7 @@ void OfferUpdate(const updater::UpdateInfo& info) {
         auto* progress = new brls::Dialog("Baixando a atualização...");
         progress->setCancelable(false);
         progress->open();
-        brls::async([info, progress]() {
+        RunHeavy([info, progress]() {
             std::string error;
             const bool ok = updater::Install(
                 info,

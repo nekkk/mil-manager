@@ -1,6 +1,7 @@
 #include "app/remote_image.hpp"
 
 #include "app/diag.hpp"
+#include "app/threads.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -238,7 +239,7 @@ private:
         // As threads ficam guardadas e são encerradas com join no destrutor.
         for (int i = 0; i < 2; ++i) {
             try {
-                workers_.emplace_back([this]() { run(); });
+                workers_.push_back(std::make_unique<BigThread>([this]() { run(); }, 512 * 1024));
                 diag::Step("imagens: thread " + std::to_string(i) + " criada");
             } catch (const std::exception& error) {
                 diag::Step(std::string("imagens: não foi possível criar thread: ") + error.what());
@@ -255,11 +256,7 @@ public:
             jobs_.clear();
         }
         wake_.notify_all();
-        for (auto& worker : workers_) {
-            if (worker.joinable()) {
-                worker.join();  // no máximo espera o download em andamento
-            }
-        }
+        workers_.clear();  // join (no máximo espera o download em andamento)
     }
 
 private:
@@ -404,7 +401,7 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<Job> jobs_;
-    std::vector<std::thread> workers_;
+    std::vector<std::unique_ptr<BigThread>> workers_;
 };
 
 }  // namespace
