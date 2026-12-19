@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <atomic>
 #include <mutex>
 #include <sstream>
 #include <sys/stat.h>
@@ -422,6 +423,10 @@ struct AppState {
     std::string progressTitle;
     std::string progressDetail;
     int progressPercent = 0;
+    // Protege os campos progress* quando uma instalação roda em segundo plano.
+    mutable std::mutex progressMutex;
+    std::thread::id uiThreadId;
+    bool backgroundTaskRunning = false;
     std::unordered_map<std::string, std::string> languageStrings;
     bool languageStringsLoaded = false;
     std::vector<const CatalogEntry*> visibleEntriesCache;
@@ -533,18 +538,46 @@ void PumpUi(AppState& state) {
 }
 
 void SetProgress(AppState& state, const std::string& title, const std::string& detail, int percent) {
-    state.progressVisible = true;
-    state.progressTitle = title;
-    state.progressDetail = detail;
-    state.progressPercent = std::max(0, std::min(100, percent));
-    PumpUi(state);
+    {
+        const std::lock_guard<std::mutex> lock(state.progressMutex);
+        state.progressVisible = true;
+        state.progressTitle = title;
+        state.progressDetail = detail;
+        state.progressPercent = std::max(0, std::min(100, percent));
+    }
+    // Fora da thread da interface só atualiza os dados; quem desenha é RunInBackground.
+    if (std::this_thread::get_id() == state.uiThreadId) {
+        PumpUi(state);
+    }
 }
 
 void ClearProgress(AppState& state) {
+    const std::lock_guard<std::mutex> lock(state.progressMutex);
     state.progressVisible = false;
     state.progressTitle.clear();
     state.progressDetail.clear();
     state.progressPercent = 0;
+}
+
+// Executa uma operação demorada (download + extração) numa thread separada e
+// continua desenhando a interface enquanto ela roda. Antes, a tela só era
+// atualizada quando chegavam bytes e ficava parada durante a extração.
+template <typename Task>
+bool RunInBackground(AppState& state, Task&& task) {
+    std::atomic<bool> done{false};
+    bool result = false;
+    state.backgroundTaskRunning = true;
+    std::thread worker([&]() {
+        result = task();
+        done.store(true, std::memory_order_release);
+    });
+    while (!done.load(std::memory_order_acquire)) {
+        PumpUi(state);
+        svcSleepThread(33'000'000);  // ~30 quadros por segundo
+    }
+    worker.join();
+    state.backgroundTaskRunning = false;
+    return result;
 }
 
 struct UiDownloadProgressContext {
@@ -3748,13 +3781,15 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
             return false;
         }
 
-        if (InstallSaveData(entry,
-                            resolvedSaveVariant,
-                            installedTitle,
-                            newReceipt,
-                            error,
-                            UpdateUiDownloadProgress,
-                            &downloadProgress)) {
+        if (RunInBackground(state, [&]() {
+            return InstallSaveData(entry,
+                                   resolvedSaveVariant,
+                                   installedTitle,
+                                   newReceipt,
+                                   error,
+                                   UpdateUiDownloadProgress,
+                                   &downloadProgress);
+        })) {
             SetProgress(state,
                         UiString(state, "ui.progress.installing_save", u8"Aplicando save", "Applying save"),
                         UiString(state,
@@ -3795,7 +3830,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
         65};
 
     std::string error;
-    if (InstallPackage(resolvedEntry, installedTitle, newReceipt, error, UpdateUiDownloadProgress, &downloadProgress)) {
+    if (RunInBackground(state, [&]() {
+            return InstallPackage(resolvedEntry, installedTitle, newReceipt, error, UpdateUiDownloadProgress, &downloadProgress);
+        })) {
         SetProgress(state,
                     UiText(state, u8"Instalando pacote", "Installing package"),
                     UiText(state, u8"Extraindo pacote...", "Extracting package..."),
@@ -3865,14 +3902,16 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
     }
 
     if (!installed && !downloadUrl.empty()) {
-        installed = InstallCheatText(entry,
-                                     build.buildId,
-                                     downloadUrl,
-                                     installedTitle,
-                                     newReceipt,
-                                     error,
-                                     UpdateUiDownloadProgress,
-                                     &downloadProgress);
+        installed = RunInBackground(state, [&]() {
+            return InstallCheatText(entry,
+                                    build.buildId,
+                                    downloadUrl,
+                                    installedTitle,
+                                    newReceipt,
+                                    error,
+                                    UpdateUiDownloadProgress,
+                                    &downloadProgress);
+        });
     }
 
     if (installed) {
@@ -5773,8 +5812,26 @@ void DrawCheatBuildSelectionDialog(gfx::Canvas& canvas, const AppState& state) {
 }
 
 void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
-    if (!state.progressVisible) {
+    bool visible = false;
+    std::string progressTitle;
+    std::string progressDetail;
+    int progressPercent = 0;
+    {
+        const std::lock_guard<std::mutex> lock(state.progressMutex);
+        visible = state.progressVisible;
+        progressTitle = state.progressTitle;
+        progressDetail = state.progressDetail;
+        progressPercent = state.progressPercent;
+    }
+    if (!visible) {
         return;
+    }
+    if (state.backgroundTaskRunning) {
+        // Indicador de atividade: pontos animados mostram que o app não travou.
+        const auto ticks = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+        progressTitle += std::string(static_cast<std::size_t>((ticks / 400) % 4), '.');
     }
 
     const ThemePalette palette = GetThemePalette(state);
@@ -5786,17 +5843,17 @@ void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
     const int barY = dialogY + 78;
     const int barWidth = dialogWidth - 36;
     const int barHeight = 16;
-    const int fillWidth = std::max(0, std::min(barWidth, (barWidth * state.progressPercent) / 100));
+    const int fillWidth = std::max(0, std::min(barWidth, (barWidth * progressPercent) / 100));
 
     DrawPanel(canvas, dialogX, dialogY, dialogWidth, dialogHeight, palette.detailsFill, palette.detailsBorder);
-    gfx::DrawText(canvas, dialogX + 18, dialogY + 16, state.progressTitle, palette.primaryText, 2);
-    gfx::DrawTextWrapped(canvas, dialogX + 18, dialogY + 48, dialogWidth - 36, state.progressDetail, palette.secondaryText, 1, 4);
+    gfx::DrawText(canvas, dialogX + 18, dialogY + 16, progressTitle, palette.primaryText, 2);
+    gfx::DrawTextWrapped(canvas, dialogX + 18, dialogY + 48, dialogWidth - 36, progressDetail, palette.secondaryText, 1, 4);
     gfx::FillRect(canvas, barX, barY, barWidth, barHeight, palette.buttonSecondaryFill);
     gfx::DrawRect(canvas, barX, barY, barWidth, barHeight, palette.buttonSecondaryBorder);
     if (fillWidth > 0) {
         gfx::FillRect(canvas, barX + 1, barY + 1, std::max(1, fillWidth - 2), barHeight - 2, palette.buttonPrimaryFill);
     }
-    const std::string percentText = std::to_string(state.progressPercent) + "%";
+    const std::string percentText = std::to_string(progressPercent) + "%";
     gfx::DrawText(canvas,
                   barX + barWidth - 8 - gfx::MeasureTextWidth(percentText, 1),
                   dialogY + 52,
@@ -6298,6 +6355,7 @@ int RunApplication() {
     PlatformSession session;
     AppState state;
     state.activeSession = &session;
+    state.uiThreadId = std::this_thread::get_id();
 
     std::string platformInitNote;
     InitializePlatform(session, platformInitNote);
