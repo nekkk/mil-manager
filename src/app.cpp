@@ -26,6 +26,8 @@
 #endif
 
 #include "mil/catalog.hpp"
+#include "mil/compatibility.hpp"
+#include "mil/delivery_urls.hpp"
 #include "mil/cheats.hpp"
 #include "mil/config.hpp"
 #include "mil/graphics.hpp"
@@ -308,16 +310,6 @@ bool IsUsableThumbnailCacheFile(const std::string& path) {
     return false;
 }
 
-bool ContainsString(const std::vector<std::string>& values, const std::string& needle) {
-    return std::find(values.begin(), values.end(), needle) != values.end();
-}
-
-void AppendUniqueString(std::vector<std::string>& values, const std::string& value) {
-    if (!ContainsString(values, value)) {
-        values.push_back(value);
-    }
-}
-
 enum class TouchTargetKind {
     None,
     Section,
@@ -522,8 +514,6 @@ const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std
 const CheatBuildRecord* FindCheatBuildRecord(const CheatTitleRecord& title, const std::string& buildId);
 const SaveTitleRecord* FindSaveTitleRecord(const SavesIndex& index, const std::string& titleId);
 bool IsRyujinxGuestEnvironment();
-std::string ResolveThumbPackUrl(const CatalogIndex& catalog, const std::string& catalogSource);
-std::string ResolveCheatsPackUrl(const CheatsIndex& index, const std::string& cheatsIndexSource);
 std::string ResolveCatalogEntryDownloadUrl(const AppState& state, const CatalogEntry& entry);
 std::string ResolveCatalogVariantDownloadUrl(const AppState& state, const CatalogVariant& variant);
 std::string ResolveCheatBuildDownloadUrl(const AppState& state, const CheatBuildRecord& build);
@@ -1397,15 +1387,6 @@ void PopulateDetectedCheatBuildIds(AppState& state, bool allowNetworkFallback) {
     }
 }
 
-bool EntryHasVariants(const CatalogEntry& entry);
-std::vector<const CatalogVariant*> CollectAllVariants(const CatalogEntry& entry);
-std::vector<const CatalogVariant*> FindCompatibleVariants(const CatalogEntry& entry, const InstalledTitle* installedTitle);
-bool EntryMatchesInstalledVersion(const CatalogEntry& entry, const InstalledTitle* installedTitle);
-bool EntryHasAnyCompatibilityInformation(const CatalogEntry& entry);
-std::string VariantDisplayLabel(const CatalogVariant& variant);
-std::string VariantListSummary(const CatalogEntry& entry);
-const CatalogVariant* FindVariantById(const CatalogEntry& entry, const std::string& variantId);
-CatalogEntry ResolveEntryForVariant(const CatalogEntry& entry, const CatalogVariant* variant);
 
 bool ShouldShowProofCover(const CatalogEntry& entry) {
     const std::string normalizedTitleId = ToLowerAscii(entry.titleId);
@@ -2070,157 +2051,6 @@ bool SameTouchTarget(const TouchTarget& left, const TouchTarget& right) {
     return left.kind == right.kind && left.index == right.index;
 }
 
-std::string DeriveCheatsIndexLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalCheatsIndexPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kCheatsIndexCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "cheats-index.json";
-    }
-    return {};
-}
-
-std::string DeriveCheatsSummaryLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalCheatsSummaryPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kCheatsSummaryCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "cheats-summary.json";
-    }
-    return {};
-}
-
-std::string DeriveCheatsPackLocation(const std::string& cheatsIndexSource) {
-    if (cheatsIndexSource.empty()) {
-        return {};
-    }
-    if (cheatsIndexSource == kSwitchLocalCheatsIndexPath || cheatsIndexSource == kCheatsIndexCachePath) {
-        return {};
-    }
-    if ((cheatsIndexSource.rfind("http://", 0) == 0 || cheatsIndexSource.rfind("https://", 0) == 0) &&
-        cheatsIndexSource.size() >= 17 &&
-        cheatsIndexSource.substr(cheatsIndexSource.size() - 17) == "cheats-index.json") {
-        return cheatsIndexSource.substr(0, cheatsIndexSource.size() - 17) + "cheats-pack.zip";
-    }
-    return {};
-}
-
-std::string DeriveSavesIndexLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalSavesIndexPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kSavesIndexCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "saves-index.json";
-    }
-    return {};
-}
-
-std::string BaseUrlForDocumentLocation(const std::string& source) {
-    if (source.rfind("http://", 0) != 0 && source.rfind("https://", 0) != 0) {
-        return {};
-    }
-    const std::size_t slash = source.find_last_of('/');
-    if (slash == std::string::npos) {
-        return {};
-    }
-    return source.substr(0, slash + 1);
-}
-
-std::string JoinBaseUrlAndRelativePath(const std::string& baseUrl, const std::string& relativePath) {
-    if (baseUrl.empty() || relativePath.empty()) {
-        return {};
-    }
-    if (relativePath.rfind("http://", 0) == 0 || relativePath.rfind("https://", 0) == 0) {
-        return relativePath;
-    }
-    if (baseUrl.back() == '/') {
-        return baseUrl + relativePath;
-    }
-    return baseUrl + "/" + relativePath;
-}
-
-std::string DecodeObfuscatedDownloadUrl(const std::string& explicitUrl) {
-    static constexpr const char* kPrefix = "obf:v1:";
-    static constexpr const char* kMask = "mil-manager-package-url-mask-v1";
-    if (explicitUrl.rfind(kPrefix, 0) != 0) {
-        return explicitUrl;
-    }
-
-    std::string decoded;
-    if (!Base64UrlDecode(explicitUrl.substr(std::char_traits<char>::length(kPrefix)), decoded) || decoded.empty()) {
-        return {};
-    }
-
-    const std::size_t maskLength = std::char_traits<char>::length(kMask);
-    for (std::size_t index = 0; index < decoded.size(); ++index) {
-        decoded[index] = static_cast<char>(static_cast<unsigned char>(decoded[index]) ^
-                                           static_cast<unsigned char>(kMask[index % maskLength]));
-    }
-
-    if (decoded.rfind("http://", 0) == 0 || decoded.rfind("https://", 0) == 0) {
-        return decoded;
-    }
-    return {};
-}
-
-std::string ResolveDeliveryUrl(const std::string& relativePath,
-                               const std::string& explicitUrl,
-                               const std::string& deliveryBaseUrl,
-                               const std::string& sourceDocument) {
-    if (!explicitUrl.empty()) {
-        return DecodeObfuscatedDownloadUrl(explicitUrl);
-    }
-    if (!relativePath.empty()) {
-        if (const std::string fromDeliveryBase = JoinBaseUrlAndRelativePath(deliveryBaseUrl, relativePath);
-            !fromDeliveryBase.empty()) {
-            return fromDeliveryBase;
-        }
-        if (const std::string fromSource = JoinBaseUrlAndRelativePath(BaseUrlForDocumentLocation(sourceDocument), relativePath);
-            !fromSource.empty()) {
-            return fromSource;
-        }
-    }
-    return {};
-}
-
-std::string ResolveThumbPackUrl(const CatalogIndex& catalog, const std::string& catalogSource) {
-    return ResolveDeliveryUrl(catalog.thumbPackRelativePath,
-                              catalog.thumbPackUrl,
-                              catalog.deliveryBaseUrl,
-                              catalogSource);
-}
-
-std::string ResolveCheatsPackUrl(const CheatsIndex& index, const std::string& cheatsIndexSource) {
-    return ResolveDeliveryUrl(index.cheatsPackRelativePath,
-                              index.cheatsPackUrl,
-                              index.deliveryBaseUrl,
-                              cheatsIndexSource);
-}
-
 std::string ResolveCatalogEntryDownloadUrl(const AppState& state, const CatalogEntry& entry) {
     return ResolveDeliveryUrl(entry.relativePath, entry.downloadUrl, state.catalog.deliveryBaseUrl, state.activeCatalogSource);
 }
@@ -2239,37 +2069,6 @@ std::string ResolveCheatEntryDownloadUrl(const AppState& state, const CheatEntry
 
 std::string ResolveSaveVariantDownloadUrl(const AppState& state, const SaveVariantRecord& variant) {
     return ResolveDeliveryUrl(variant.relativePath, variant.downloadUrl, state.savesIndex.deliveryBaseUrl, state.activeSavesSource);
-}
-
-std::string DeriveThumbManifestLocation(const CatalogIndex& catalog) {
-    if (!catalog.thumbPackUrl.empty()) {
-        const std::string suffix = "thumbs-pack.zip";
-        if (catalog.thumbPackUrl.size() >= suffix.size() &&
-            catalog.thumbPackUrl.substr(catalog.thumbPackUrl.size() - suffix.size()) == suffix) {
-            return catalog.thumbPackUrl.substr(0, catalog.thumbPackUrl.size() - suffix.size()) + "thumbs-manifest.json";
-        }
-    }
-    return {};
-}
-
-std::string DeriveCheatsManifestLocation(const CheatsIndex& index) {
-    if (!index.cheatsPackUrl.empty()) {
-        const std::string suffix = "cheats-pack.zip";
-        if (index.cheatsPackUrl.size() >= suffix.size() &&
-            index.cheatsPackUrl.substr(index.cheatsPackUrl.size() - suffix.size()) == suffix) {
-            return index.cheatsPackUrl.substr(0, index.cheatsPackUrl.size() - suffix.size()) + "cheats-manifest.json";
-        }
-    }
-    return {};
-}
-
-void ApplyCheatPackDefaults(CheatsIndex& index, const std::string& cheatsIndexSource) {
-    if (index.cheatsPackRevision.empty()) {
-        index.cheatsPackRevision = !index.catalogRevision.empty() ? index.catalogRevision : index.generatedAt;
-    }
-    if (index.cheatsPackUrl.empty()) {
-        index.cheatsPackUrl = DeriveCheatsPackLocation(cheatsIndexSource);
-    }
 }
 
 bool LoadCheatsIndex(AppState& state,
@@ -2982,17 +2781,6 @@ std::vector<std::string> EntryContentTypeLabels(const AppState& state, const Cat
     return labels;
 }
 
-std::string JoinLabels(const std::vector<std::string>& labels, const std::string& separator) {
-    std::string result;
-    for (std::size_t index = 0; index < labels.size(); ++index) {
-        if (index > 0) {
-            result += separator;
-        }
-        result += labels[index];
-    }
-    return result;
-}
-
 const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std::string& titleId);
 const CheatBuildRecord* FindCheatBuildRecord(const CheatTitleRecord& title, const std::string& buildId);
 bool EntryUsesCheatsIndex(const AppState& state, const CatalogEntry& entry);
@@ -3022,145 +2810,6 @@ std::string EntryVersionStatusLabel(const AppState& state, const CatalogEntry& e
 
 bool SectionRequiresInstallConfirmation(ContentSection section) {
     return section == ContentSection::Translations || section == ContentSection::ModsTools || section == ContentSection::Cheats;
-}
-
-bool EntryHasCompatibilityRules(const CatalogEntry& entry) {
-    return !entry.compatibility.minGameVersion.empty() || !entry.compatibility.maxGameVersion.empty() ||
-           !entry.compatibility.exactGameVersions.empty();
-}
-
-bool CompatibilityRuleHasConstraints(const CompatibilityRule& rule) {
-    return !rule.minGameVersion.empty() || !rule.maxGameVersion.empty() || !rule.exactGameVersions.empty();
-}
-
-bool EntryHasVariants(const CatalogEntry& entry) {
-    return !entry.variants.empty();
-}
-
-std::string CompatibilityRuleLabel(const CompatibilityRule& rule) {
-    if (!rule.exactGameVersions.empty()) {
-        return JoinLabels(rule.exactGameVersions, ", ");
-    }
-    if (!rule.minGameVersion.empty() && !rule.maxGameVersion.empty()) {
-        return rule.minGameVersion + " - " + rule.maxGameVersion;
-    }
-    if (!rule.minGameVersion.empty()) {
-        return std::string(">= ") + rule.minGameVersion;
-    }
-    if (!rule.maxGameVersion.empty()) {
-        return std::string("<= ") + rule.maxGameVersion;
-    }
-    return {};
-}
-
-std::string VariantDisplayLabel(const CatalogVariant& variant) {
-    if (!variant.label.empty()) {
-        return variant.label;
-    }
-    const std::string compatibilityLabel = CompatibilityRuleLabel(variant.compatibility);
-    if (!compatibilityLabel.empty()) {
-        return compatibilityLabel;
-    }
-    if (!variant.packageVersion.empty()) {
-        return variant.packageVersion;
-    }
-    return variant.id;
-}
-
-const CatalogVariant* FindVariantById(const CatalogEntry& entry, const std::string& variantId) {
-    for (const auto& variant : entry.variants) {
-        if (variant.id == variantId) {
-            return &variant;
-        }
-    }
-    return nullptr;
-}
-
-std::vector<const CatalogVariant*> CollectAllVariants(const CatalogEntry& entry) {
-    std::vector<const CatalogVariant*> variants;
-    for (const auto& variant : entry.variants) {
-        variants.push_back(&variant);
-    }
-    return variants;
-}
-
-std::vector<const CatalogVariant*> FindCompatibleVariants(const CatalogEntry& entry, const InstalledTitle* installedTitle) {
-    std::vector<const CatalogVariant*> variants;
-    if (!installedTitle || installedTitle->displayVersion.empty()) {
-        return variants;
-    }
-    for (const auto& variant : entry.variants) {
-        if (MatchesCompatibility(variant.compatibility, installedTitle->displayVersion)) {
-            variants.push_back(&variant);
-        }
-    }
-    return variants;
-}
-
-bool EntryMatchesInstalledVersion(const CatalogEntry& entry, const InstalledTitle* installedTitle) {
-    if (installedTitle == nullptr || installedTitle->displayVersion.empty()) {
-        return false;
-    }
-    if (EntryHasVariants(entry)) {
-        return !FindCompatibleVariants(entry, installedTitle).empty();
-    }
-    return MatchesCompatibility(entry.compatibility, installedTitle->displayVersion);
-}
-
-bool EntryHasAnyCompatibilityInformation(const CatalogEntry& entry) {
-    if (EntryHasCompatibilityRules(entry)) {
-        return true;
-    }
-    for (const auto& variant : entry.variants) {
-        if (CompatibilityRuleHasConstraints(variant.compatibility)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-CatalogEntry ResolveEntryForVariant(const CatalogEntry& entry, const CatalogVariant* variant) {
-    CatalogEntry resolved = entry;
-    if (variant == nullptr) {
-        return resolved;
-    }
-    if (!variant->installTarget.empty()) {
-        resolved.installTarget = variant->installTarget;
-    }
-    if (!variant->assetId.empty()) {
-        resolved.assetId = variant->assetId;
-    }
-    if (!variant->assetType.empty()) {
-        resolved.assetType = variant->assetType;
-    }
-    if (!variant->contentHash.empty()) {
-        resolved.contentHash = variant->contentHash;
-    }
-    if (!variant->relativePath.empty()) {
-        resolved.relativePath = variant->relativePath;
-    }
-    if (!variant->downloadUrl.empty()) {
-        resolved.downloadUrl = variant->downloadUrl;
-    }
-    if (variant->size > 0) {
-        resolved.size = variant->size;
-    }
-    if (!variant->packageVersion.empty()) {
-        resolved.packageVersion = variant->packageVersion;
-    }
-    if (!variant->contentRevision.empty()) {
-        resolved.contentRevision = variant->contentRevision;
-    }
-    resolved.compatibility = variant->compatibility;
-    return resolved;
-}
-
-std::string VariantListSummary(const CatalogEntry& entry) {
-    std::vector<std::string> labels;
-    for (const auto& variant : entry.variants) {
-        AppendUniqueString(labels, VariantDisplayLabel(variant));
-    }
-    return JoinLabels(labels, ", ");
 }
 
 const CatalogEntry* FindCatalogEntryById(const CatalogIndex& catalog, const std::string& entryId) {

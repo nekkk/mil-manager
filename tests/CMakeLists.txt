@@ -8,12 +8,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(MIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
+find_library(MBEDCRYPTO_LIB mbedcrypto REQUIRED)
+
 add_library(mil_core STATIC
     ${MIL_ROOT}/src/catalog.cpp
     ${MIL_ROOT}/src/cheats.cpp
     ${MIL_ROOT}/src/savegames.cpp
+    ${MIL_ROOT}/src/core/compatibility.cpp
+    ${MIL_ROOT}/src/core/delivery_urls.cpp
+    ${MIL_ROOT}/src/core/encoding.cpp
 )
 target_include_directories(mil_core PUBLIC ${MIL_ROOT}/include ${MIL_ROOT}/external/picojson)
+target_link_libraries(mil_core PUBLIC ${MBEDCRYPTO_LIB})
 
 add_executable(core_tests core_tests.cpp)
 target_link_libraries(core_tests PRIVATE mil_core)
@@ -31,7 +37,6 @@ if(MIL_BUILD_SIM)
     find_package(CURL REQUIRED)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(LIBARCHIVE REQUIRED libarchive)
-    find_library(MBEDCRYPTO_LIB mbedcrypto REQUIRED)
 
     add_executable(mil_sim
         ${MIL_ROOT}/src/main.cpp

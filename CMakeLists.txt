@@ -22,6 +22,9 @@ add_executable(${PROJECT_NAME}
     src/app.cpp
     src/catalog.cpp
     src/cheats.cpp
+    src/core/compatibility.cpp
+    src/core/delivery_urls.cpp
+    src/core/encoding.cpp
     src/config.cpp
     src/graphics.cpp
     src/http.cpp

@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "mil/encoding.hpp"
+
 namespace mil {
 
 using HttpProgressCallback = void (*)(std::uint64_t downloadedBytes,
@@ -47,7 +49,6 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
                       HttpResponse& response,
                       std::string& source,
                       std::string& error);
-bool Base64UrlDecode(std::string encodedValue, std::string& decodedOut);
 
 // Cancelamento cooperativo: enquanto um HttpCancelScope estiver vivo na thread,
 // os downloads dela são interrompidos assim que *token virar true.
