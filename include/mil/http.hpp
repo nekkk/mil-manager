@@ -68,4 +68,9 @@ bool HttpCancelRequested();
 
 constexpr const char* kHttpCancelledError = "Download cancelado.";
 
+// Liga/desliga a verificação de certificados HTTPS (padrão: ligada).
+// caBundlePath: arquivo PEM com as autoridades confiáveis.
+void ConfigureHttpTls(bool verify, const std::string& caBundlePath);
+constexpr const char* kDefaultCaBundlePath = "romfs:/certs/cacert.pem";
+
 }  // namespace mil

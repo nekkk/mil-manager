@@ -5738,6 +5738,7 @@ void Render(AppState& state) {
 void ReloadLocalState(AppState& state) {
     std::string configNote;
     state.config = LoadAppConfig(configNote);
+    ConfigureHttpTls(state.config.verifyTls, kDefaultCaBundlePath);
     ReloadLanguageStrings(state);
     state.platformNote = configNote;
 

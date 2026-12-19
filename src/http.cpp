@@ -85,6 +85,11 @@ struct TransferProgressContext {
 
 thread_local const std::atomic<bool>* t_cancelToken = nullptr;
 
+// Antes a verificação de certificado ficava sempre desligada, o que permitia a
+// alguém na mesma rede trocar o catálogo ou um pacote durante o download.
+std::atomic<bool> g_verifyTls{true};
+std::string g_caBundlePath = kDefaultCaBundlePath;
+
 int CancelOnlyProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
     return HttpCancelRequested() ? 1 : 0;
 }
@@ -92,8 +97,14 @@ int CancelOnlyProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_o
 void ConfigureCurlCommon(CURL* curl, long connectTimeoutMs = kConnectTimeoutMs, long requestTimeoutMs = kRequestTimeoutMs) {
     curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    if (g_verifyTls.load(std::memory_order_relaxed)) {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        curl_easy_setopt(curl, CURLOPT_CAINFO, g_caBundlePath.c_str());
+    } else {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    }
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connectTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, requestTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
@@ -1149,6 +1160,17 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
     response.body.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     source = cachePath;
     return true;
+}
+
+void ConfigureHttpTls(bool verify, const std::string& caBundlePath) {
+    g_caBundlePath = caBundlePath.empty() ? std::string(kDefaultCaBundlePath) : caBundlePath;
+#if defined(MIL_SIM)
+    // No simulador, permite usar o bundle do sistema/proxy (ex.: rede corporativa).
+    if (const char* override = std::getenv("MIL_SIM_CA_FILE")) {
+        g_caBundlePath = override;
+    }
+#endif
+    g_verifyTls.store(verify, std::memory_order_relaxed);
 }
 
 HttpCancelScope::HttpCancelScope(const std::atomic<bool>* token) : previous_(t_cancelToken) {

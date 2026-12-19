@@ -10,7 +10,7 @@ set(MIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 find_library(MBEDCRYPTO_LIB mbedcrypto REQUIRED)
 
-add_library(mil_core STATIC
+add_library(mil_core OBJECT
     ${MIL_ROOT}/src/catalog.cpp
     ${MIL_ROOT}/src/cheats.cpp
     ${MIL_ROOT}/src/savegames.cpp

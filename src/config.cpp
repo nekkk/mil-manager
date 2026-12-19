@@ -76,6 +76,9 @@ AppConfig LoadAppConfig(std::string& note) {
             } else {
                 config.scanMode = InstalledTitleScanMode::Auto;
             }
+        } else if (key == "verify_tls") {
+            const std::string flag = ToLowerAscii(value);
+            config.verifyTls = !(flag == "0" || flag == "false" || flag == "off" || flag == "no");
         } else if (key == "catalog_url" || key == "url") {
             if (!value.empty()) {
                 config.catalogUrls.push_back(value);
@@ -137,6 +140,10 @@ bool SaveAppConfig(const AppConfig& config, std::string& error) {
         default:
             output << "auto\n";
             break;
+    }
+
+    if (!config.verifyTls) {
+        output << "verify_tls=0\n";
     }
 
     for (const std::string& url : config.catalogUrls) {

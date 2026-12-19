@@ -241,6 +241,9 @@ struct AppConfig {
     ThemeMode theme = ThemeMode::Light;
     InstalledTitleScanMode scanMode = InstalledTitleScanMode::Auto;
     std::vector<std::string> catalogUrls;
+    // Verifica certificados HTTPS (lista de CAs em romfs:/certs/cacert.pem).
+    // "verify_tls=0" no settings.ini desliga, como último recurso.
+    bool verifyTls = true;
 };
 
 inline std::string ToLowerAscii(std::string value) {
