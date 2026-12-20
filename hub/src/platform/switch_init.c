@@ -27,12 +27,15 @@
 
 static int nxlink_sock = -1;
 
-// Pedido de saída do processo (atalho na tela inicial): ver hubRequestExitToHome.
-static bool g_exitToHome = false;
+// libnx só envia ao sistema os comandos de saída de aplicativo quando roda como
+// NSO; carregado pelo hbloader do atalho (NRO), volta ao carregador, que reabre o
+// app. Com 1, o libnx encerra o aplicativo do jeito oficial (sem o aviso
+// "o software foi fechado porque ocorreu um erro", que o svcExitProcess causava).
+u32 __nx_applet_exit_mode = 0;
 
 void hubRequestExitToHome(void)
 {
-    g_exitToHome = true;
+    __nx_applet_exit_mode = 1;
 }
 
 void userAppInit()
@@ -84,10 +87,4 @@ void userAppExit()
     socketExit();
 
     appletUnlockExit();
-
-    // Aberto pelo atalho da tela inicial, o carregador abriria o MIL Hub de novo
-    // ao voltar do main (o "+" parecia só recarregar a tela). Encerra o processo
-    // aqui para voltar ao menu do console.
-    if (g_exitToHome)
-        svcExitProcess();
 }
