@@ -71,6 +71,8 @@ private:
     std::vector<DownloadRow> downloadRows_;
     bool downloadsDirty_ = false;
     bool isTopActivity() const;
+    void clearContent(Page target);
+    void cycleSort(int delta);
     void retryDownloadsRefresh();
     void rebuildDownloadRows(const std::vector<DownloadItem>& items);
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

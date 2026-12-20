@@ -176,6 +176,14 @@ brls::View* MainActivity::createContentView() {
         openSearch();
         return true;
     });
+    root_->registerAction("Ordem", brls::BUTTON_RT, [this](brls::View*) {
+        cycleSort(1);
+        return true;
+    });
+    root_->registerAction("Ordem anterior", brls::BUTTON_LT, [this](brls::View*) {
+        cycleSort(-1);
+        return true;
+    }, true);
     root_->registerAction("Downloads", brls::BUTTON_X, [this](brls::View*) {
         showPage(Page::Downloads);
         return true;
@@ -195,7 +203,7 @@ void MainActivity::onContentAvailable() {
         diag::Step(ok ? "catálogo pronto; montando a tela inicial" : "catálogo indisponível: " + message);
         loaded_ = ok;
         if (!ok) {
-            content_->clearViews();
+            clearContent(Page::Home);
             content_->addView(buildMessage("Não foi possível carregar o catálogo", message));
             return;
         }
@@ -340,6 +348,54 @@ void MainActivity::cyclePage(int delta) {
     showPage(kTabs[index].first);
 }
 
+void MainActivity::clearContent(Page target) {
+    // O foco não pode ficar numa vista que vai ser apagada: o borealis continua
+    // desenhando o destaque dela (travava ao abrir Trapaças/Saves, cuja tela de
+    // "Carregando..." não tem nada focável para receber o foco).
+    brls::View* focus = brls::Application::getCurrentFocus();
+    bool inside = false;
+    for (brls::View* v = focus; v; v = v->hasParent() ? v->getParent() : nullptr) {
+        if (v == content_) {
+            inside = true;
+            break;
+        }
+    }
+    if (inside) {
+        brls::View* safe = nullptr;
+        for (auto& [page, tab] : tabs_) {
+            if (page == target || (!safe && page == Page::Home)) {
+                safe = tab;
+            }
+        }
+        brls::Application::giveFocus(safe ? safe : root_);
+    }
+    content_->clearViews();
+}
+
+void MainActivity::cycleSort(int delta) {
+    std::vector<SortMode> modes;
+    if (page_ == Page::Translations || page_ == Page::Mods) {
+        modes = {SortMode::Recent, SortMode::Oldest, SortMode::AZ, SortMode::ZA, SortMode::Installed, SortMode::Owned};
+    } else if ((page_ == Page::Cheats || page_ == Page::Saves) && CatalogStore::instance().extrasLoaded()) {
+        modes = {SortMode::AZ, SortMode::ZA, SortMode::Installed};
+    } else {
+        return;
+    }
+    const SortMode current = sortFor(page_);
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < modes.size(); ++i) {
+        if (modes[i] == current) {
+            index = i;
+        }
+    }
+    index = (index + modes.size() + static_cast<std::size_t>(delta + static_cast<int>(modes.size()))) % modes.size();
+    sort_[page_] = modes[index];
+    showPage(page_);
+    if (selectedSort_) {
+        brls::Application::giveFocus(selectedSort_);
+    }
+}
+
 void MainActivity::showPage(Page page) {
     if (!loaded_ && page != Page::About && page != Page::Downloads) {
         return;
@@ -355,13 +411,14 @@ void MainActivity::showPage(Page page) {
         });
         return;
     }
+    clearContent(page);
     page_ = page;
     downloadsList_ = nullptr;
     clearButton_ = nullptr;
     selectedSort_ = nullptr;
     downloadRows_.clear();
     CancelPendingImages();
-    content_->clearViews();
+    // (conteúdo já limpo em clearContent)
     CatalogStore& store = CatalogStore::instance();
     brls::View* view = nullptr;
     auto toVoid = [](const std::vector<const mil::CatalogEntry*>& entries) {
@@ -593,7 +650,7 @@ brls::View* MainActivity::buildExtras(Page page) {
             if (ok) {
                 showPage(page);
             } else {
-                content_->clearViews();
+                clearContent(page);
                 content_->addView(buildMessage("Não foi possível carregar os índices", message));
             }
         });
