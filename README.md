@@ -1,5 +1,18 @@
 # mil-manager
 
+## MIL Hub 2.0
+
+Novidades do app da MIL:
+
+- nova interface
+- facilidade para ordenar o catálogo
+- instalação de NSP através da aba "Sobre"
+- atualização automática de versões do aplicativo
+
+Baixe o `mil_hub.nro` na [release mais recente](https://github.com/nekkk/mil-manager/releases/latest) e copie para `sdmc:/switch/mil_hub/`. As próximas versões chegam pelo próprio aplicativo. O código do MIL Hub fica na branch [`next`](https://github.com/nekkk/mil-manager/tree/next); a versão 1.0 continua disponível na release `v1.0`.
+
+---
+
 Aplicativo homebrew para Nintendo Switch focado em listar, baixar e instalar:
 
 - traduções e dublagens
