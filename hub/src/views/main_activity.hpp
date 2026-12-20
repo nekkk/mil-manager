@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,8 @@ private:
     brls::View* buildExtras(Page page);
     brls::View* buildDownloads();
     brls::View* buildAbout();
+    void startForwarderInstall(bool updating);
+    void startForwarderUninstall();
     brls::View* buildMessage(const std::string& title, const std::string& text);
     void refreshTopBar();
     void refreshDownloadsPage();
@@ -44,6 +47,7 @@ private:
     bool loaded_ = false;
     std::size_t downloadsListener_ = 0;
     brls::Box* downloadsList_ = nullptr;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
 }  // namespace hub

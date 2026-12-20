@@ -4,6 +4,7 @@
 #include <borealis.hpp>
 #include <cstdlib>
 #include <curl/curl.h>
+#include <switch.h>
 
 #include "app/diag.hpp"
 #include "app/updater.hpp"
@@ -21,7 +22,12 @@ int main(int argc, char* argv[]) {
     if (argc > 0 && argv[0]) {
         hub::updater::SetExecutablePath(argv[0]);
     }
-    hub::diag::Step("MIL Hub " + hub::updater::CurrentLabel() + " em " + hub::updater::ExecutablePath());
+    const AppletType appletType = appletGetAppletType();
+    const char* modeLabel = (appletType == AppletType_Application || appletType == AppletType_SystemApplication)
+                                ? "modo aplicativo"
+                                : "modo applet (Álbum)";
+    hub::diag::Step("MIL Hub " + hub::updater::CurrentLabel() + " em " + hub::updater::ExecutablePath() + " (" +
+                    modeLabel + ")");
     // Inicializa o curl uma única vez, na thread principal, antes de qualquer
     // thread de rede (curl_global_init não é seguro entre threads).
     hub::diag::Step(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? "curl ok" : "curl_global_init falhou");

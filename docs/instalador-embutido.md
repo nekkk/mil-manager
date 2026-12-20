@@ -41,8 +41,8 @@ muda (ícone, nome, caminho).
 | Item | Valor | Observação |
 |---|---|---|
 | Title ID do `.nro` | `01004D494C480000` | definido em `hub/CMakeLists.txt` (`MIL_HUB_TITLE_ID`) |
-| Title ID do forwarder | **outro**, ex. `01004D494C481000` | não pode colidir com o do `.nro` nem com jogos; reserve e anote aqui |
-| Nome exibido | `MIL Hub` | igual ao NACP do `.nro` |
+| Title ID do forwarder | `01004D494C481000` | reservado para o atalho do MIL Hub (não colide com o `.nro` nem com o forwarder v1 `017FEC31D66E0000`) |
+| Nome exibido | `MIL Hub` | igual ao NACP do `.nro` (`display_version` = `forwarderVersion`) |
 | Caminho apontado | `sdmc:/switch/mil_hub/mil_hub.nro` | o Hub já sabe o próprio caminho: `updater::ExecutablePath()` |
 
 Se o usuário guardar o `.nro` em outra pasta, o atalho antigo para de funcionar.
@@ -51,11 +51,16 @@ Na seção 6 está como avisar isso.
 ## 3. Arquivos no repositório
 
 ```
-hub/resources/forwarder/mil_hub_forwarder.nsp   # binário (Git LFS opcional)
+hub/resources/forwarder/mil_hub_forwarder.nsp   # binário gerado por hub/tools/build-forwarder.py
 hub/resources/forwarder/forwarder.json
+hub/tools/build-forwarder.py                    # gerador local fora do CI (usa hacbrewpack + prod.keys)
+hub/tools/forwarder_assets/                     # nx-hbloader (ISC), main.npdm e logos sem chaves
 hub/src/app/forwarder.hpp / forwarder.cpp       # orquestração (seção 5)
 hub/src/app/forwarder_backend.hpp               # interface da caixa-preta (seção 4)
-hub/src/app/forwarder_backend_<nome>.cpp        # sua implementação
+hub/src/app/forwarder_backend_ncm.cpp           # implementação real para o Switch (NCM/NS da libnx)
+hub/src/app/forwarder_backend_fake.cpp          # implementação simulada para PC/testes
+hub/src/platform/ns_app_record.h / .c           # IPC ns:am (Push/DeleteApplicationRecord)
+tests/forwarder_tests.cpp                       # testes automatizados de host
 ```
 
 Tudo o que estiver em `hub/resources/` já entra no romfs (`--romfsdir` no
@@ -247,11 +252,11 @@ aba depois do `done` (`showPage(Page::About)`).
 
 ## 9. Checklist
 
-- [ ] Reservar o Title ID do forwarder e registrar na seção 2
-- [ ] Gerar o NSP (fora do CI) e criar `hub/resources/forwarder/`
-- [ ] Passo de SHA-256 no CI
-- [ ] `forwarder_backend.hpp` + backend falso para desktop
-- [ ] `forwarder.cpp` (`Query`/`InstallAsync`/`UninstallAsync`)
-- [ ] Bloco na aba "Sobre"
-- [ ] Backend real (sua implementação)
-- [ ] Testes da seção 7 no PC e no console
+- [x] Reservar o Title ID do forwarder (`01004D494C481000`) e registrar na seção 2
+- [x] Gerar o NSP (fora do CI, via `hub/tools/build-forwarder.py`) e criar `hub/resources/forwarder/`
+- [x] Passo de SHA-256 no CI (`hub-switch` em `.github/workflows/build.yml`)
+- [x] `forwarder_backend.hpp` + backend falso para desktop (`forwarder_backend_fake.cpp`)
+- [x] `forwarder.cpp` (`Query`/`InstallAsync`/`UninstallAsync`)
+- [x] Bloco na aba "Sobre" (`MainActivity::buildAbout()`)
+- [x] Backend real (`forwarder_backend_ncm.cpp` + `ns_app_record.c`)
+- [x] Testes da seção 7 no PC (`tests/forwarder_tests.cpp` e `hub/tools/screenshots.sh`); pronto para validação em hardware no console

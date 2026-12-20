@@ -79,6 +79,25 @@ jobs:
       - name: Portlibs do borealis
         run: dkp-pacman -S --needed --noconfirm switch-glfw switch-mesa switch-glm || true
 
+      - name: Verify embedded forwarder NSP SHA-256
+        run: |
+          NSP="hub/resources/forwarder/mil_hub_forwarder.nsp"
+          META="hub/resources/forwarder/forwarder.json"
+          test -f "$NSP" && test -f "$META"
+          ACTUAL_SHA=$(sha256sum "$NSP" | awk '{print tolower($1)}')
+          EXPECTED_SHA=$(sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]*\)".*/\1/p' "$META" | tr 'A-F' 'a-f')
+          ACTUAL_SIZE=$(wc -c < "$NSP" | tr -d '[:space:]')
+          EXPECTED_SIZE=$(sed -n 's/.*"size"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$META")
+          echo "forwarder NSP: sha256=$ACTUAL_SHA size=$ACTUAL_SIZE"
+          if [ -z "$EXPECTED_SHA" ] || [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "SHA-256 do NSP ($ACTUAL_SHA) difere do forwarder.json ($EXPECTED_SHA)."
+            exit 1
+          fi
+          if [ -z "$EXPECTED_SIZE" ] || [ "$ACTUAL_SIZE" != "$EXPECTED_SIZE" ]; then
+            echo "Tamanho do NSP ($ACTUAL_SIZE) difere do forwarder.json ($EXPECTED_SIZE)."
+            exit 1
+          fi
+
       - name: Build MIL Hub (Switch)
         run: |
           cmake -S hub -B build-hub -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE=Release \

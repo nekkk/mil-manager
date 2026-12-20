@@ -172,7 +172,12 @@ void nsExit(void);
 Result nsListApplicationRecord(NsApplicationRecord* records, s32 count, s32 entry_offset, s32* out_entrycount);
 Result nsGetApplicationControlData(NsApplicationControlSource source, u64 application_id, NsApplicationControlData* buffer, size_t size, u64* actual_size);
 Result nsListApplicationContentMetaStatus(u64 application_id, s32 index, NsApplicationContentMetaStatus* list, s32 count, s32* out_entrycount);
+Result nsDeleteApplicationCompletely(u64 application_id);
 Result nacpGetLanguageEntry(NacpStruct* nacp, NacpLanguageEntry** langentry);
+
+// Auxiliares apenas do simulador para testar instalação/remoção de títulos (forwarder).
+void milSimRegisterInstalledApplication(u64 application_id, const char* name, const char* author, const char* display_version);
+void milSimClearInstalledApplications(void);
 
 // ---- Sistema de arquivos -----------------------------------------------------
 typedef struct FsFileSystem { int handle; } FsFileSystem;

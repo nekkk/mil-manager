@@ -17,9 +17,11 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include <mbedtls/aes.h>
@@ -276,21 +278,82 @@ Result accountListAllUsers(AccountUid* uids, s32 max_uids, s32* actual_total) {
 }
 
 // ---- NS -------------------------------------------------------------------
+namespace {
+struct SimInstalledApp {
+    std::string name;
+    std::string author;
+    std::string displayVersion;
+};
+std::mutex g_simAppsMutex;
+std::unordered_map<u64, SimInstalledApp> g_simApps;
+}  // namespace
+
+void milSimRegisterInstalledApplication(u64 application_id, const char* name, const char* author, const char* display_version) {
+    std::lock_guard<std::mutex> lock(g_simAppsMutex);
+    SimInstalledApp app;
+    app.name = name ? name : "";
+    app.author = author ? author : "";
+    app.displayVersion = display_version ? display_version : "";
+    g_simApps[application_id] = std::move(app);
+}
+
+void milSimClearInstalledApplications(void) {
+    std::lock_guard<std::mutex> lock(g_simAppsMutex);
+    g_simApps.clear();
+}
+
 Result nsInitialize(void) { return 0; }
 void nsExit(void) {}
-Result nsListApplicationRecord(NsApplicationRecord*, s32, s32, s32* out_entrycount) {
-    *out_entrycount = 0;
+Result nsListApplicationRecord(NsApplicationRecord* records, s32 count, s32 entry_offset, s32* out_entrycount) {
+    std::lock_guard<std::mutex> lock(g_simAppsMutex);
+    s32 written = 0;
+    s32 idx = 0;
+    for (const auto& [appId, _] : g_simApps) {
+        if (idx++ < entry_offset) {
+            continue;
+        }
+        if (records && written < count) {
+            records[written] = {};
+            records[written].application_id = appId;
+            records[written].type = 3;
+            ++written;
+        }
+    }
+    if (out_entrycount) {
+        *out_entrycount = written;
+    }
     return 0;
 }
-Result nsGetApplicationControlData(NsApplicationControlSource, u64, NsApplicationControlData*, size_t, u64* actual_size) {
-    if (actual_size) {
-        *actual_size = 0;
+Result nsGetApplicationControlData(NsApplicationControlSource, u64 application_id, NsApplicationControlData* buffer, size_t size, u64* actual_size) {
+    std::lock_guard<std::mutex> lock(g_simAppsMutex);
+    auto it = g_simApps.find(application_id);
+    if (it == g_simApps.end() || !buffer || size < sizeof(NacpStruct)) {
+        if (actual_size) {
+            *actual_size = 0;
+        }
+        return 1;
     }
-    return 1;
+    std::memset(buffer, 0, sizeof(NacpStruct));
+    std::snprintf(buffer->nacp.lang[0].name, sizeof(buffer->nacp.lang[0].name), "%s", it->second.name.c_str());
+    std::snprintf(buffer->nacp.lang[0].author, sizeof(buffer->nacp.lang[0].author), "%s", it->second.author.c_str());
+    std::snprintf(buffer->nacp.display_version, sizeof(buffer->nacp.display_version), "%s", it->second.displayVersion.c_str());
+    if (actual_size) {
+        *actual_size = sizeof(NacpStruct);
+    }
+    return 0;
 }
 Result nsListApplicationContentMetaStatus(u64, s32, NsApplicationContentMetaStatus*, s32, s32* out_entrycount) {
     *out_entrycount = 0;
     return 1;
+}
+Result nsDeleteApplicationCompletely(u64 application_id) {
+    std::lock_guard<std::mutex> lock(g_simAppsMutex);
+    auto it = g_simApps.find(application_id);
+    if (it == g_simApps.end()) {
+        return 0x410;
+    }
+    g_simApps.erase(it);
+    return 0;
 }
 Result nacpGetLanguageEntry(NacpStruct* nacp, NacpLanguageEntry** langentry) {
     *langentry = &nacp->lang[0];

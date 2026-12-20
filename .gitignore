@@ -22,3 +22,5 @@ build-hub/
 build-hub-pc/
 build-hub-nx/
 hub-screens/
+*.keys
+keys.dat

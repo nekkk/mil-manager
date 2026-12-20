@@ -15,7 +15,15 @@ LATIN1 = re.compile(r"[ÃÂ][\u0080-\u00BF]")
 REPAIR_PAIR = re.compile(r'^\s*\{"[^"]+", "[^"]+"\},\s*$')
 
 problems = []
-for path in sorted((ROOT / "src").rglob("*.cpp")) + sorted((ROOT / "include").rglob("*.hpp")):
+scan_paths = (
+    sorted((ROOT / "src").rglob("*.cpp"))
+    + sorted((ROOT / "include").rglob("*.hpp"))
+    + sorted((ROOT / "hub" / "src").rglob("*.cpp"))
+    + sorted((ROOT / "hub" / "src").rglob("*.hpp"))
+    + sorted((ROOT / "hub" / "src").rglob("*.c"))
+    + sorted((ROOT / "hub" / "src").rglob("*.h"))
+)
+for path in scan_paths:
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if REPAIR_PAIR.match(line):
             continue

@@ -28,8 +28,31 @@ target_compile_definitions(core_tests PRIVATE MIL_FIXTURES_DIR="${CMAKE_CURRENT_
 add_executable(parse_benchmark parse_benchmark.cpp)
 target_link_libraries(parse_benchmark PRIVATE mil_core)
 
+add_executable(forwarder_tests
+    forwarder_tests.cpp
+    ${MIL_ROOT}/hub/src/app/diag.cpp
+    ${MIL_ROOT}/hub/src/app/threads.cpp
+    ${MIL_ROOT}/hub/src/app/forwarder.cpp
+    ${MIL_ROOT}/hub/src/app/forwarder_backend_fake.cpp
+    sim/switch_shim.cpp
+)
+target_include_directories(forwarder_tests PRIVATE
+    ${MIL_ROOT}/hub/src
+    ${MIL_ROOT}/external/picojson
+    sim/include
+)
+target_compile_definitions(forwarder_tests PRIVATE
+    MIL_SIM=1
+    MIL_SHIM_NO_SCREENSHOTS=1
+    MIL_FORWARDER_NO_BRLS=1
+    MIL_HUB_HAS_FORWARDER_BACKEND=1
+    MIL_FORWARDER_RESOURCES_DIR="${MIL_ROOT}/hub/resources/forwarder"
+)
+target_link_libraries(forwarder_tests PRIVATE ${MBEDCRYPTO_LIB} pthread)
+
 enable_testing()
 add_test(NAME core_tests COMMAND core_tests)
+add_test(NAME forwarder_tests COMMAND forwarder_tests)
 
 # ---- Simulador: o app real rodando no PC com um shim da libnx ----------------
 option(MIL_BUILD_SIM "Compila o simulador de PC (precisa de curl, libarchive e mbedtls)" ON)

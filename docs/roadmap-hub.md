@@ -35,7 +35,11 @@ Desenho proposto:
 - **Caminho do executável:** usar `argv[0]` / envArgv do loader para saber de onde
   o Hub foi aberto (pode não ser `/switch/mil_hub/`).
 
-## 2. Instalação embutida como título (forwarder NSP)
+## 2. Instalação embutida como título (forwarder NSP) — IMPLEMENTADO
+
+Implementado em `hub/src/app/forwarder*`, `hub/resources/forwarder/` e `hub/tools/build-forwarder.py` (guia completo em `docs/instalador-embutido.md`): o `.nro` traz `mil_hub_forwarder.nsp` (`01004D494C481000`) + `forwarder.json` no `romfs`; a aba "Sobre" verifica espaço e SHA-256 em `RunHeavy`, instala via NCM/NS (`forwarder_backend_ncm.cpp`), detecta atualização por `forwarderVersion` e permite remover via `nsDeleteApplicationCompletely`. No PC e no CI, `forwarder_backend_fake.cpp` e `tests/forwarder_tests.cpp` cobrem todos os fluxos sem chaves no CI.
+
+Desenho original:
 
 Objetivo: o `.nro` traz um forwarder e oferece instalá-lo, para o MIL Hub aparecer
 na tela inicial do console como um jogo e abrir em modo aplicativo (mais memória

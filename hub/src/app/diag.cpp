@@ -1,6 +1,8 @@
 #include "app/diag.hpp"
 
+#if !defined(MIL_FORWARDER_NO_BRLS)
 #include <borealis.hpp>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -72,10 +74,12 @@ void Start() {
     std::remove("sdmc:/switch/mil_hub/crash.prev.log");
     std::rename(kCrashPath, "sdmc:/switch/mil_hub/crash.prev.log");
     std::set_terminate(OnTerminate);
+#if !defined(MIL_FORWARDER_NO_BRLS)
     // Mensagens do borealis (incluindo erros fatais da interface) em arquivo próprio.
     if (std::FILE* borealisLog = std::fopen(kBorealisLogPath, "w")) {
         brls::Logger::setLogOutput(borealisLog);
     }
+#endif
     Step("início");
 }
 

@@ -1,6 +1,7 @@
 #include "views/main_activity.hpp"
 
 #include "app/diag.hpp"
+#include "app/forwarder.hpp"
 #include "app/threads.hpp"
 #include "app/updater.hpp"
 
@@ -58,6 +59,7 @@ std::string StateLabel(const DownloadItem& item) {
 }  // namespace
 
 MainActivity::~MainActivity() {
+    *alive_ = false;
     if (downloadsListener_ != 0) {
         DownloadManager::instance().removeListener(downloadsListener_);
     }
@@ -588,6 +590,110 @@ void OfferUpdate(const updater::UpdateInfo& info) {
     dialog->open();
 }
 
+void MainActivity::startForwarderInstall(bool updating) {
+    const std::string intro =
+        updating
+            ? "Atualizar o atalho do MIL Hub na tela inicial?\n\n"
+              "O pacote embutido será verificado e reinstalado no console. Pode ser necessário fechar e reabrir o "
+              "MIL Hub ao terminar."
+            : "Instalar o atalho do MIL Hub na tela inicial?\n\n"
+              "Com o atalho você abre o MIL Hub direto do menu do console, com mais memória disponível que pelo "
+              "Álbum (requer Atmosphère com sigpatches/sys-patch). Pode ser necessário fechar e reabrir o aplicativo.";
+    auto* confirm = new brls::Dialog(intro);
+    std::shared_ptr<bool> activityAlive = alive_;
+    confirm->addButton(updating ? "Atualizar" : "Instalar", [this, updating, activityAlive]() {
+        auto* box = new brls::Box(brls::Axis::COLUMN);
+        box->setAlignItems(brls::AlignItems::CENTER);
+        box->setJustifyContent(brls::JustifyContent::CENTER);
+        box->setPadding(36, 48, 36, 48);
+
+        auto* title = MakeLabel(updating ? "Atualizando atalho na tela inicial..." : "Instalando atalho na tela inicial...",
+                                20, palette::text());
+        box->addView(title);
+
+        constexpr float kBarWidth = 480.0f;
+        auto* track = new brls::Box(brls::Axis::ROW);
+        track->setWidth(kBarWidth);
+        track->setHeight(8);
+        track->setMarginTop(18);
+        track->setCornerRadius(4);
+        track->setBackgroundColor(palette::surfaceStrong());
+        auto* fill = new brls::Box();
+        fill->setWidth(0);
+        fill->setHeight(8);
+        fill->setCornerRadius(4);
+        fill->setBackgroundColor(palette::accent());
+        track->addView(fill);
+        box->addView(track);
+
+        auto* detail = MakeLabel("Preparando pacote...", 15, palette::muted());
+        detail->setMarginTop(10);
+        box->addView(detail);
+
+        auto* progressDialog = new brls::Dialog(box);
+        progressDialog->setCancelable(false);
+        progressDialog->open();
+
+        auto dialogAlive = std::make_shared<bool>(true);
+        forwarder::InstallAsync(
+            [this, updating, activityAlive, dialogAlive, progressDialog](const forwarder::BackendResult& result) {
+                *dialogAlive = false;
+                progressDialog->close([this, updating, activityAlive, result]() {
+                    if (*activityAlive && page_ == Page::About) {
+                        showPage(Page::About);
+                    }
+                    const std::string doneText =
+                        result.ok
+                            ? (updating
+                                   ? "Atalho atualizado com sucesso.\n\nSe o MIL Hub foi aberto pelo atalho antigo, "
+                                     "feche e abra novamente pelo menu inicial."
+                                   : "Atalho instalado na tela inicial.\n\nAgora você pode abrir o MIL Hub direto "
+                                     "pelo novo ícone no menu do console.")
+                            : "Não foi possível instalar o atalho:\n" + result.message;
+                    auto* done = new brls::Dialog(doneText);
+                    done->addButton("OK", []() {});
+                    done->open();
+                });
+            },
+            [dialogAlive, fill, detail, kBarWidth](std::uint64_t done, std::uint64_t total) {
+                if (!*dialogAlive || total == 0) {
+                    return;
+                }
+                const float ratio = std::min(1.0f, static_cast<float>(done) / static_cast<float>(total));
+                fill->setWidth(kBarWidth * ratio);
+                detail->setText(FormatBytes(done) + " / " + FormatBytes(total));
+            });
+    });
+    confirm->addButton("Cancelar", []() {});
+    confirm->open();
+}
+
+void MainActivity::startForwarderUninstall() {
+    auto* confirm = new brls::Dialog(
+        "Remover o atalho do MIL Hub da tela inicial?\n\n"
+        "Esta ação remove o ícone do menu do console e não pode ser desfeita (seus dados e traduções no cartão SD "
+        "continuam intactos, e você pode instalar o atalho novamente quando quiser).");
+    std::shared_ptr<bool> activityAlive = alive_;
+    confirm->addButton("Remover", [this, activityAlive]() {
+        auto* progressDialog = new brls::Dialog("Removendo atalho...");
+        progressDialog->setCancelable(false);
+        progressDialog->open();
+        forwarder::UninstallAsync([this, activityAlive, progressDialog](const forwarder::BackendResult& result) {
+            progressDialog->close([this, activityAlive, result]() {
+                if (*activityAlive && page_ == Page::About) {
+                    showPage(Page::About);
+                }
+                auto* done = new brls::Dialog(result.ok ? result.message
+                                                        : "Não foi possível remover o atalho:\n" + result.message);
+                done->addButton("OK", []() {});
+                done->open();
+            });
+        });
+    });
+    confirm->addButton("Cancelar", []() {});
+    confirm->open();
+}
+
 brls::View* MainActivity::buildAbout() {
     auto* column = new brls::Box(brls::Axis::COLUMN);
     column->setPadding(20, 40, 30, 40);
@@ -602,6 +708,90 @@ brls::View* MainActivity::buildAbout() {
     text->setWidth(1000);
     text->setMarginTop(16);
     column->addView(text);
+
+    const forwarder::Status fwd = forwarder::Query();
+    if (fwd.backendPresent) {
+        auto* card = new brls::Box(brls::Axis::COLUMN);
+        card->setWidth(1000);
+        card->setMarginTop(24);
+        card->setPadding(18, 22, 18, 22);
+        card->setCornerRadius(14);
+        card->setBackgroundColor(palette::surface());
+        card->setBorderColor(palette::border());
+        card->setBorderThickness(1);
+
+        auto* headerRow = new brls::Box(brls::Axis::ROW);
+        headerRow->setAlignItems(brls::AlignItems::CENTER);
+        headerRow->addView(MakeLabel("Atalho na tela inicial", 20, palette::text()));
+        if (fwd.unavailableReason.empty() && fwd.installed && fwd.installedVersion >= fwd.bundledVersion) {
+            auto* chipWrap = new brls::Box(brls::Axis::ROW);
+            chipWrap->setMarginLeft(12);
+            chipWrap->addView(MakeChip("Atalho instalado", palette::ok(), palette::accentText()));
+            headerRow->addView(chipWrap);
+        }
+        card->addView(headerRow);
+
+        const std::string expectedPath = fwd.nroPath.empty() ? "sdmc:/switch/mil_hub/mil_hub.nro" : fwd.nroPath;
+        const std::string& currentExe = updater::ExecutablePath();
+        if (!currentExe.empty() && currentExe != expectedPath) {
+            auto* pathWarn = MakeLabel("O atalho abre " + expectedPath + "; mova o MIL Hub para lá.", 15,
+                                       palette::accent(), true);
+            pathWarn->setWidth(950);
+            pathWarn->setMarginTop(8);
+            card->addView(pathWarn);
+        }
+
+        if (!fwd.unavailableReason.empty()) {
+            auto* reason = MakeLabel(fwd.unavailableReason, 15, palette::muted(), true);
+            reason->setWidth(950);
+            reason->setMarginTop(8);
+            card->addView(reason);
+        } else if (!fwd.installed) {
+            auto* desc = MakeLabel(
+                "Instale o atalho para abrir o MIL Hub direto do menu do console em modo aplicativo (mais memória que "
+                "pelo Álbum). As atualizações automáticas do MIL Hub continuam funcionando sem reinstalar o atalho.",
+                15, palette::muted(), true);
+            desc->setWidth(950);
+            desc->setMarginTop(8);
+            card->addView(desc);
+
+            auto* actions = new brls::Box(brls::Axis::ROW);
+            actions->setMarginTop(14);
+            actions->addView(new PillButton("Instalar atalho na tela inicial", true,
+                                            [this]() { startForwarderInstall(false); }));
+            card->addView(actions);
+        } else if (fwd.installedVersion < fwd.bundledVersion) {
+            auto* desc = MakeLabel("Uma versão mais nova do atalho está incluída neste MIL Hub.", 15, palette::muted(),
+                                   true);
+            desc->setWidth(950);
+            desc->setMarginTop(8);
+            card->addView(desc);
+
+            auto* actions = new brls::Box(brls::Axis::ROW);
+            actions->setMarginTop(14);
+            actions->addView(new PillButton("Atualizar atalho", true, [this]() { startForwarderInstall(true); }));
+            auto* removeWrap = new brls::Box(brls::Axis::ROW);
+            removeWrap->setMarginLeft(12);
+            removeWrap->addView(new PillButton("Remover atalho", false, [this]() { startForwarderUninstall(); }));
+            actions->addView(removeWrap);
+            card->addView(actions);
+        } else {
+            auto* desc = MakeLabel(
+                "O MIL Hub já está disponível no menu inicial do console. As atualizações automáticas trocam apenas o "
+                "arquivo .nro e não exigem reinstalar o atalho.",
+                15, palette::muted(), true);
+            desc->setWidth(950);
+            desc->setMarginTop(8);
+            card->addView(desc);
+
+            auto* actions = new brls::Box(brls::Axis::ROW);
+            actions->setMarginTop(14);
+            actions->addView(new PillButton("Remover atalho", false, [this]() { startForwarderUninstall(); }));
+            card->addView(actions);
+        }
+        column->addView(card);
+    }
+
     auto* version = MakeLabel("MIL Hub " + updater::CurrentLabel(), 15, palette::muted());
     version->setMarginTop(24);
     column->addView(version);

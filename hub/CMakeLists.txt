@@ -51,7 +51,26 @@ add_subdirectory(${BOREALIS_LIBRARY} borealis)
 set(MIL_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ID próprio do MIL Hub ("MILH" no meio). Aparece no Eden/Ryujinx e separa saves/cache de outros homebrews.
 set(MIL_HUB_TITLE_ID 01004D494C480000)
+if (PLATFORM_SWITCH)
+    set(MIL_HUB_DEFAULT_FORWARDER_BACKEND "ncm")
+elseif (PLATFORM_DESKTOP)
+    set(MIL_HUB_DEFAULT_FORWARDER_BACKEND "fake")
+else ()
+    set(MIL_HUB_DEFAULT_FORWARDER_BACKEND "none")
+endif ()
+set(MIL_HUB_FORWARDER_BACKEND "${MIL_HUB_DEFAULT_FORWARDER_BACKEND}" CACHE STRING
+    "Backend do instalador embutido do atalho (ncm, fake ou none)")
+
 file(GLOB_RECURSE HUB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+list(FILTER HUB_SRC EXCLUDE REGEX "forwarder_backend_.*\\.cpp$")
+if (MIL_HUB_FORWARDER_BACKEND AND NOT MIL_HUB_FORWARDER_BACKEND STREQUAL "none")
+    set(HUB_FORWARDER_BACKEND_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/app/forwarder_backend_${MIL_HUB_FORWARDER_BACKEND}.cpp")
+    if (NOT EXISTS "${HUB_FORWARDER_BACKEND_SRC}")
+        message(FATAL_ERROR "Backend de forwarder desconhecido: ${MIL_HUB_FORWARDER_BACKEND}")
+    endif ()
+    list(APPEND HUB_SRC "${HUB_FORWARDER_BACKEND_SRC}")
+    add_definitions(-DMIL_HUB_HAS_FORWARDER_BACKEND=1)
+endif ()
 set(MIL_CORE_SRC
     ${MIL_ROOT}/src/catalog.cpp
     ${MIL_ROOT}/src/cheats.cpp
@@ -69,7 +88,10 @@ set(HUB_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src ${MIL_ROOT}/include ${MIL_ROOT}
     ${BOREALIS_LIBRARY}/include/borealis/extern/nanovg)
 
 if (PLATFORM_SWITCH)
-    list(APPEND MAIN_SRC ${MIL_ROOT}/src/platform_switch.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/switch_init.c)
+    list(APPEND MAIN_SRC
+        ${MIL_ROOT}/src/platform_switch.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/switch_init.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/ns_app_record.c)
     list(APPEND APP_PLATFORM_LIB curl archive bz2 lz4 lzma zstd mbedtls mbedcrypto mbedx509 z)
 elseif (PLATFORM_DESKTOP)
     # No PC o código do app usa o mesmo shim da libnx do simulador (tests/sim).
