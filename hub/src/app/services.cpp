@@ -527,6 +527,67 @@ void FillInstalled(const mil::CatalogEntry& entry, bool& has, mil::InstalledTitl
 }
 }  // namespace
 
+std::uint64_t DownloadManager::enqueueHubUpdate(const updater::UpdateInfo& info, bool startNow) {
+    std::uint64_t id = 0;
+    bool ready = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& item : items_) {
+            if (item.kind == JobKind::HubUpdate && item.entryId == "mil-hub:" + std::to_string(info.build) &&
+                item.state != DownloadState::Failed && item.state != DownloadState::Cancelled) {
+                if (startNow && item.state == DownloadState::Pending) {
+                    item.state = DownloadState::Queued;
+                }
+                id = item.id;
+                break;
+            }
+        }
+        if (id == 0) {
+            Job job;
+            job.entry.id = "mil-hub:" + std::to_string(info.build);
+            job.entry.name = "Atualização do MIL Hub";
+            job.update = info;
+            DownloadItem item;
+            item.id = id = nextId_++;
+            item.kind = JobKind::HubUpdate;
+            item.entryId = job.entry.id;
+            item.name = job.entry.name;
+            item.detail = info.version + " (build " + std::to_string(info.build) + ")";
+            item.totalBytes = info.size;
+            if (updater::PendingBuild() == info.build) {
+                // Já baixada antes: só falta reiniciar.
+                item.state = DownloadState::Done;
+                item.downloadedBytes = info.size;
+                item.message = "Pronta. Reinicie o MIL Hub para aplicar (ou ela será aplicada ao sair).";
+                ready = true;
+            } else {
+                item.state = startNow ? DownloadState::Queued : DownloadState::Pending;
+            }
+            items_.push_back(item);
+            jobs_.push_back(std::move(job));
+        }
+    }
+    wake_.notify_all();
+    notify(true);
+    if (ready && startNow && hubUpdateReady_) {
+        hubUpdateReady_();
+    }
+    return id;
+}
+
+void DownloadManager::start(std::uint64_t id) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        DownloadItem* item = find(id);
+        if (!item || item->state != DownloadState::Pending) {
+            return;
+        }
+        item->state = DownloadState::Queued;
+    }
+    wake_.notify_all();
+    notify(true);
+}
+
 std::uint64_t DownloadManager::enqueueInstall(const mil::CatalogEntry& entry) {
     Job job;
     job.entry = entry;
@@ -593,7 +654,8 @@ void DownloadManager::clearFinished() {
         std::lock_guard<std::mutex> lock(mutex_);
         for (std::size_t i = 0; i < items_.size();) {
             const auto state = items_[i].state;
-            if (state == DownloadState::Done || state == DownloadState::Failed || state == DownloadState::Cancelled) {
+            const bool keep = items_[i].kind == JobKind::HubUpdate && state == DownloadState::Done;  // reinício pendente
+            if (!keep && (state == DownloadState::Done || state == DownloadState::Failed || state == DownloadState::Cancelled)) {
                 items_.erase(items_.begin() + static_cast<long>(i));
                 jobs_.erase(jobs_.begin() + static_cast<long>(i));
             } else {
@@ -714,7 +776,7 @@ void DownloadManager::workerMain() {
                                     notify(false);
                                 }};
         const mil::InstalledTitle* installed = job.hasInstalledTitle ? &job.installedTitle : nullptr;
-        static const char* kKindNames[] = {"pacote", "remoção", "trapaça", "save"};
+        static const char* kKindNames[] = {"pacote", "remoção", "trapaça", "save", "atualização do app"};
         diag::Step(std::string("fila: início ") + kKindNames[static_cast<int>(item.kind)] + " " + job.entry.id +
                    (job.url.empty() ? std::string() : " (" + job.url.substr(0, job.url.find('/', 8)) + ")") +
                    (installed ? " [jogo instalado]" : ""));
@@ -727,6 +789,11 @@ void DownloadManager::workerMain() {
             const bool hasExisting = mil::FindReceiptForPackage(receipts, job.entry.id, &existing);
             mil::InstallReceipt receipt;
             switch (item.kind) {
+                case JobKind::HubUpdate:
+                    ok = updater::Download(job.update,
+                                           [&context](std::uint64_t done, std::uint64_t total) { context.update(done, total); },
+                                           error);
+                    break;
                 case JobKind::Uninstall:
                     if (hasExisting) {
                         ok = mil::UninstallPackage(existing, error);
@@ -771,7 +838,8 @@ void DownloadManager::workerMain() {
             if (DownloadItem* current = find(item.id)) {
                 if (ok) {
                     current->state = DownloadState::Done;
-                    current->message = item.kind == JobKind::Uninstall    ? "Removido"
+                    current->message = item.kind == JobKind::HubUpdate ? "Pronta. Reinicie o MIL Hub para aplicar (ou ela será aplicada ao sair)."
+                                       : item.kind == JobKind::Uninstall    ? "Removido"
                                        : item.kind == JobKind::SaveVariant ? "Save aplicado"
                                                                            : "Instalado";
                 } else if (error == mil::kHttpCancelledError || cancelCurrent_) {
@@ -784,7 +852,17 @@ void DownloadManager::workerMain() {
             }
             currentId_ = 0;
         }
-        brls::sync([]() { CatalogStore::instance().reloadReceipts(); });
+        if (item.kind == JobKind::HubUpdate) {
+            if (ok) {
+                brls::sync([this]() {
+                    if (hubUpdateReady_) {
+                        hubUpdateReady_();
+                    }
+                });
+            }
+        } else {
+            brls::sync([]() { CatalogStore::instance().reloadReceipts(); });
+        }
         notify(true);
     }
 }

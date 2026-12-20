@@ -11,6 +11,10 @@
 #include <sys/stat.h>
 #include <vector>
 
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
+
 #include "app/diag.hpp"
 #include "app/threads.hpp"
 #include "mil/http.hpp"
@@ -40,7 +44,10 @@ constexpr const char* kDefaultExePath = "sdmc:/switch/mil_hub/mil_hub.nro";
 constexpr const char* kWorkDir = "sdmc:/switch/mil_hub/update";
 constexpr const char* kStagedPath = "sdmc:/switch/mil_hub/update/mil_hub.nro.new";
 constexpr const char* kBackupPath = "sdmc:/switch/mil_hub/update/mil_hub.nro.bak";
-constexpr const char* kSkipPath = "sdmc:/switch/mil_hub/update/skip-build.txt";
+constexpr const char* kSkipPath = "sdmc:/switch/mil_hub/update/skip-build.txt";  // legado, apagado
+constexpr const char* kPendingPath = "sdmc:/switch/mil_hub/update/pending.txt";  // "build sha256 size"
+
+bool g_restartRequested = false;
 
 std::string g_exePath = kDefaultExePath;
 
@@ -126,16 +133,31 @@ bool CopyFile(const std::string& from, const std::string& to) {
     return ok;
 }
 
-int SkippedBuild() {
-    std::FILE* file = std::fopen(kSkipPath, "r");
+struct Pending {
     int build = 0;
-    if (file) {
-        if (std::fscanf(file, "%d", &build) != 1) {
-            build = 0;
+    std::string sha256;
+    std::uint64_t size = 0;
+};
+
+Pending ReadPending() {
+    Pending pending;
+    if (std::FILE* file = std::fopen(kPendingPath, "r")) {
+        char sha[65] = {};
+        unsigned long long size = 0;
+        if (std::fscanf(file, "%d %64s %llu", &pending.build, sha, &size) == 3) {
+            pending.sha256 = sha;
+            pending.size = size;
+        } else {
+            pending = {};
         }
         std::fclose(file);
     }
-    return build;
+    return pending;
+}
+
+void ClearPending() {
+    std::remove(kPendingPath);
+    std::remove(kStagedPath);
 }
 
 }  // namespace
@@ -161,18 +183,15 @@ void SetExecutablePath(const std::string& argv0) {
 
 const std::string& ExecutablePath() { return g_exePath; }
 
-void SkipBuild(int build) {
-    mkdir(kWorkDir, 0777);
-    if (std::FILE* file = std::fopen(kSkipPath, "w")) {
-        std::fprintf(file, "%d\n", build);
-        std::fclose(file);
-    }
-}
-
 void CheckAsync(std::function<void(const UpdateInfo&)> onAvailable) {
+    std::remove(kSkipPath);  // "Ignorar esta versão" foi removido
     if (Current().build <= 0) {
         diag::Step("atualização: build local, sem verificação");
         return;
+    }
+    const Pending pending = ReadPending();
+    if (pending.build > 0 && pending.build <= Current().build) {
+        ClearPending();  // já está nesta versão (ou mais nova)
     }
     RunHeavy([onAvailable]() {
         mil::HttpResponse response;
@@ -209,18 +228,28 @@ void CheckAsync(std::function<void(const UpdateInfo&)> onAvailable) {
         diag::Step("atualização: publicado build " + std::to_string(info.build) + ", atual " +
                    std::to_string(Current().build));
         if (info.build <= Current().build || info.nroUrl.empty() || info.sha256.size() != 64 ||
-            info.build == SkippedBuild()) {
+            false) {
             return;
         }
         brls::sync([onAvailable, info]() { onAvailable(info); });
     });
 }
 
-bool Install(const UpdateInfo& info, const std::function<void(std::uint64_t, std::uint64_t)>& progress, std::string& error) {
+bool Download(const UpdateInfo& info, const std::function<void(std::uint64_t, std::uint64_t)>& progress, std::string& error) {
     mkdir("sdmc:/switch", 0777);
     mkdir("sdmc:/switch/mil_hub", 0777);
     mkdir(kWorkDir, 0777);
-    std::remove(kStagedPath);
+
+    // Já baixado e conferido antes (ex.: o usuário escolheu reiniciar depois).
+    const Pending pending = ReadPending();
+    if (pending.build == info.build && pending.sha256 == info.sha256) {
+        std::uint64_t size = 0;
+        if (FileSha256(kStagedPath, &size) == info.sha256) {
+            progress(size, size);
+            return true;
+        }
+    }
+    ClearPending();
 
     // 1. Baixa para a área temporária (nunca direto por cima do app em execução).
     mil::HttpDownloadOptions options;
@@ -249,24 +278,67 @@ bool Install(const UpdateInfo& info, const std::function<void(std::uint64_t, std
         return false;
     }
 
-    // 3. Cópia de segurança do atual, grava o novo e confere de novo.
-    const std::string exe = ExecutablePath();
-    if (!CopyFile(exe, kBackupPath)) {
+    // 3. Marca como pendente: a troca acontece na saída do app.
+    std::FILE* file = std::fopen(kPendingPath, "w");
+    if (!file) {
         std::remove(kStagedPath);
-        error = "Não foi possível guardar uma cópia da versão atual.";
+        error = "Não foi possível registrar a atualização baixada.";
         return false;
     }
-    std::uint64_t installedSize = 0;
-    if (!CopyFile(kStagedPath, exe) || FileSha256(exe, &installedSize) != info.sha256) {
-        CopyFile(kBackupPath, exe);
-        std::remove(kStagedPath);
-        error = "Falha ao gravar a atualização; a versão anterior foi restaurada.";
-        return false;
-    }
-    std::remove(kStagedPath);
-    std::remove(kBackupPath);
-    diag::Step("atualização: build " + std::to_string(info.build) + " instalado em " + exe);
+    std::fprintf(file, "%d %s %llu\n", info.build, info.sha256.c_str(), static_cast<unsigned long long>(stagedSize));
+    std::fclose(file);
+    diag::Step("atualização: build " + std::to_string(info.build) + " baixado; será aplicado ao sair");
     return true;
+}
+
+int PendingBuild() {
+    const Pending pending = ReadPending();
+    return pending.build > Current().build || Current().build <= 0 ? pending.build : 0;
+}
+
+void RestartToApply() {
+    g_restartRequested = true;
+    brls::Application::quit();
+}
+
+void ApplyPendingAtExit() {
+    const Pending pending = ReadPending();
+    const std::string exe = ExecutablePath();
+    bool applied = false;
+    if (pending.build > 0 && (Current().build <= 0 || pending.build > Current().build)) {
+        std::uint64_t stagedSize = 0;
+        if (exe.empty()) {
+            diag::Step("atualização: caminho do .nro desconhecido; não aplicada");
+        } else if (FileSha256(kStagedPath, &stagedSize) != pending.sha256 || !LooksLikeMilHub(kStagedPath)) {
+            diag::Step("atualização: arquivo baixado não confere; descartado");
+            ClearPending();
+        } else {
+#if defined(__SWITCH__)
+            // O romfs mantém o .nro aberto; sem fechá-lo o console recusa gravar.
+            romfsExit();
+#endif
+            std::uint64_t installedSize = 0;
+            if (!CopyFile(exe, kBackupPath)) {
+                diag::Step("atualização: não foi possível copiar a versão atual; não aplicada");
+            } else if (!CopyFile(kStagedPath, exe) || FileSha256(exe, &installedSize) != pending.sha256) {
+                CopyFile(kBackupPath, exe);
+                diag::Step("atualização: falha ao gravar; versão anterior restaurada");
+            } else {
+                applied = true;
+                diag::Step("atualização: build " + std::to_string(pending.build) + " aplicado em " + exe);
+            }
+            std::remove(kBackupPath);
+            if (applied) {
+                ClearPending();
+            }
+        }
+    }
+#if defined(__SWITCH__)
+    if (g_restartRequested && !exe.empty() && envHasNextLoad()) {
+        envSetNextLoad(exe.c_str(), exe.c_str());
+        diag::Step("reabrindo o MIL Hub");
+    }
+#endif
 }
 
 }  // namespace hub::updater

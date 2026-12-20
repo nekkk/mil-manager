@@ -353,6 +353,9 @@ void DetailsActivity::refreshAction() {
             actionButton_->setText(installed ? "Remover" : "Instalar");
         }
         actionButton_->setPrimary(!installed);
+        if (!showButton && brls::Application::getCurrentFocus() == actionButton_ && getContentView()) {
+            brls::Application::giveFocus(getContentView());  // não esconder o botão com o foco nele
+        }
         actionButton_->setVisibility(showButton ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
         if (hasItem && item.state == DownloadState::Failed) {
             statusLabel_->setText("Falhou: " + item.message);

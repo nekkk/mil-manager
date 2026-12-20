@@ -55,6 +55,14 @@ std::vector<const mil::CatalogEntry*> SortEntries(std::vector<const mil::Catalog
             std::stable_sort(entries.begin(), entries.end(), LessByName);
             break;
         }
+        case SortMode::Owned: {
+            CatalogStore& store = CatalogStore::instance();
+            entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                         [&store](const auto* entry) { return store.installedTitleFor(*entry) == nullptr; }),
+                          entries.end());
+            std::stable_sort(entries.begin(), entries.end(), LessByName);
+            break;
+        }
     }
     return entries;
 }
@@ -82,8 +90,39 @@ brls::ScrollingFrame* MakeVerticalScroller(brls::View* content) {
     return scroller;
 }
 
+// Rolagem que devolve o foco ao cabeçalho fixo: o ScrollingFrame do borealis
+// prende o foco na primeira linha ao apertar para cima no topo do conteúdo.
+class StickyScroller : public brls::ScrollingFrame {
+public:
+    brls::View* getParentNavigationDecision(brls::View* from, brls::View* newFocus, brls::FocusDirection direction) override {
+        if (!newFocus && direction == brls::FocusDirection::UP && from && from->getParent() == this &&
+            getContentOffsetY() <= 0.01f) {
+            return brls::Box::getParentNavigationDecision(from, newFocus, direction);
+        }
+        return brls::ScrollingFrame::getParentNavigationDecision(from, newFocus, direction);
+    }
+};
+
+// Página com cabeçalho fixo (título, ordenação) e o restante rolando por baixo.
+brls::View* MakeStickyPage(brls::Box* header, brls::Box* body) {
+    auto* page = new brls::Box(brls::Axis::COLUMN);
+    page->setGrow(1);
+    header->setPadding(10, 40, 4, 40);
+    header->setShrink(0);
+    page->addView(header);
+    body->setPadding(8, 40, 30, 40);
+    auto* scroller = new StickyScroller();
+    scroller->setGrow(1);
+    scroller->setScrollingIndicatorVisible(false);
+    scroller->setContentView(body);
+    page->addView(scroller);
+    return page;
+}
+
 std::string StateLabel(const DownloadItem& item) {
     switch (item.state) {
+        case DownloadState::Pending:
+            return "Aguardando. Toque para baixar.";
         case DownloadState::Queued:
             return "Na fila";
         case DownloadState::Downloading:
@@ -161,7 +200,7 @@ void MainActivity::onContentAvailable() {
         // Página inicial alternativa, usada pelas capturas automáticas no PC.
         const char* start = std::getenv("MIL_HUB_START_PAGE");
         const std::string startPage = start ? start : "";
-        showPage(startPage == "translations" ? Page::Translations : startPage == "mods" ? Page::Mods : startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : startPage == "about" ? Page::About : Page::Home);
+        showPage(startPage == "downloads" ? Page::Downloads : startPage == "translations" ? Page::Translations : startPage == "mods" ? Page::Mods : startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : startPage == "about" ? Page::About : Page::Home);
         if (const char* open = std::getenv("MIL_HUB_OPEN_DETAILS")) {
             OpenDetails(open);
         }
@@ -272,8 +311,22 @@ void MainActivity::showPage(Page page) {
     if (!loaded_ && page != Page::About && page != Page::Downloads) {
         return;
     }
+    if (!isTopActivity() && !content_->getChildren().empty()) {
+        // Com outra tela por cima, o borealis guarda um ponteiro para o foco desta
+        // página; recriá-la agora o deixaria solto. Monta quando ela sair.
+        std::shared_ptr<bool> alive = alive_;
+        brls::delay(150, [this, alive, page]() {
+            if (*alive) {
+                showPage(page);
+            }
+        });
+        return;
+    }
     page_ = page;
     downloadsList_ = nullptr;
+    clearButton_ = nullptr;
+    selectedSort_ = nullptr;
+    downloadRows_.clear();
     CancelPendingImages();
     content_->clearViews();
     CatalogStore& store = CatalogStore::instance();
@@ -420,30 +473,44 @@ SortMode MainActivity::sortFor(Page page) const {
 brls::View* MainActivity::buildSortBar(bool withDates) {
     auto* bar = new brls::Box(brls::Axis::ROW);
     bar->setAlignItems(brls::AlignItems::CENTER);
-    bar->setMarginBottom(16);
+    bar->setMarginBottom(12);
     auto* label = MakeLabel("Ordenar:", 15, palette::muted());
     label->setMarginRight(12);
     bar->addView(label);
     struct Option {
         SortMode mode;
         const char* text;
-        bool needsDates;
+        bool catalogOnly;  // datas e "Possuídos" só fazem sentido nas abas do catálogo
     };
     static const Option kOptions[] = {{SortMode::Recent, "Recentes", true},
                                       {SortMode::Oldest, "Antigos", true},
                                       {SortMode::AZ, "A–Z", false},
                                       {SortMode::ZA, "Z–A", false},
-                                      {SortMode::Installed, "Instalados", false}};
+                                      {SortMode::Installed, "Instalados", false},
+                                      {SortMode::Owned, "Possuídos", true}};
     const SortMode current = sortFor(page_);
     for (const auto& option : kOptions) {
-        if (option.needsDates && !withDates) {
+        if (option.catalogOnly && !withDates) {
             continue;
         }
         const SortMode mode = option.mode;
         auto* button = new PillButton(option.text, mode == current, [this, mode]() {
             sort_[page_] = mode;
-            showPage(page_);
+            // Fora do clique: a página (e este botão) é recriada.
+            std::shared_ptr<bool> alive = alive_;
+            brls::sync([this, alive]() {
+                if (!*alive) {
+                    return;
+                }
+                showPage(page_);
+                if (selectedSort_) {
+                    brls::Application::giveFocus(selectedSort_);  // foco fica na opção escolhida
+                }
+            });
         });
+        if (mode == current) {
+            selectedSort_ = button;
+        }
         button->setMarginRight(8);
         bar->addView(button);
     }
@@ -451,17 +518,22 @@ brls::View* MainActivity::buildSortBar(bool withDates) {
 }
 
 brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<const void*>& entries, bool sortable) {
-    auto* column = new brls::Box(brls::Axis::COLUMN);
-    column->setPadding(10, 40, 30, 40);
+    auto* header = new brls::Box(brls::Axis::COLUMN);
     auto* heading = MakeLabel(title + "  (" + std::to_string(entries.size()) + ")", 24, palette::text());
-    heading->setMarginBottom(sortable ? 10 : 16);
-    column->addView(heading);
+    heading->setMarginBottom(sortable ? 10 : 6);
+    header->addView(heading);
     if (sortable) {
-        column->addView(buildSortBar(true));
+        header->addView(buildSortBar(true));
     }
+    auto* column = new brls::Box(brls::Axis::COLUMN);
     if (entries.empty()) {
-        column->addView(MakeLabel("Nada encontrado.", 18, palette::muted()));
-        return MakeVerticalScroller(column);
+        const SortMode mode = sortFor(page_);
+        column->addView(MakeLabel(!sortable                     ? "Nada encontrado."
+                                  : mode == SortMode::Installed ? "Nada instalado nesta aba."
+                                  : mode == SortMode::Owned     ? "Nenhum item para os jogos do seu console."
+                                                                : "Nada encontrado.",
+                                  18, palette::muted()));
+        return MakeStickyPage(header, column);
     }
     constexpr int kPerRow = 3;
     brls::Box* row = nullptr;
@@ -473,7 +545,7 @@ brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<
         }
         row->addView(new EntryCard(*static_cast<const mil::CatalogEntry*>(entries[i]), kCardWidth + 22, kCardHeight + 12));
     }
-    return MakeVerticalScroller(column);
+    return MakeStickyPage(header, column);
 }
 
 brls::View* MainActivity::buildExtras(Page page) {
@@ -498,17 +570,17 @@ brls::View* MainActivity::buildExtras(Page page) {
     const auto& all = cheats ? store.cheatEntries() : store.saveEntries();
     const auto mine = store.extrasForInstalledGames(section);
 
+    auto* header = new brls::Box(brls::Axis::COLUMN);
     auto* column = new brls::Box(brls::Axis::COLUMN);
-    column->setPadding(10, 40, 30, 40);
     auto* heading = MakeLabel(std::string(cheats ? "Trapaças" : "Saves") + " para os seus jogos  (" + std::to_string(mine.size()) + ")",
                               24, palette::text());
-    column->addView(heading);
+    header->addView(heading);
     auto* hint = MakeLabel(std::to_string(all.size()) + " jogos com " + what + " disponíveis. Use Buscar (Y) para encontrar qualquer um deles.",
                            15, palette::muted());
     hint->setMarginTop(4);
-    hint->setMarginBottom(12);
-    column->addView(hint);
-    column->addView(buildSortBar(false));  // sem datas nestes índices: A–Z, Z–A, Instalados
+    hint->setMarginBottom(10);
+    header->addView(hint);
+    header->addView(buildSortBar(false));  // sem datas nestes índices: A–Z, Z–A, Instalados
 
     std::vector<const mil::CatalogEntry*> shown = SortEntries(mine, sortFor(page));
     if (mine.empty()) {
@@ -538,7 +610,7 @@ brls::View* MainActivity::buildExtras(Page page) {
         }
         row->addView(new IconCard(*shown[i]));
     }
-    return MakeVerticalScroller(column);
+    return MakeStickyPage(header, column);
 }
 
 brls::View* MainActivity::buildDownloads() {
@@ -551,26 +623,94 @@ brls::View* MainActivity::buildDownloads() {
     auto* spacer = new brls::Box();
     spacer->setGrow(1);
     header->addView(spacer);
-    header->addView(new PillButton("Limpar concluídos", false, []() { DownloadManager::instance().clearFinished(); }));
+    auto* clear = new PillButton("Limpar concluídos", false, []() { DownloadManager::instance().clearFinished(); });
+    clearButton_ = clear;
+    header->addView(clear);
     column->addView(header);
     downloadsList_ = new brls::Box(brls::Axis::COLUMN);
+    downloadRows_.clear();
     column->addView(downloadsList_);
     refreshDownloadsPage();
+    if (downloadRows_.empty() && downloadsDirty_) {
+        rebuildDownloadRows(DownloadManager::instance().snapshot());  // ainda não está na tela: seguro
+        downloadsDirty_ = false;
+    }
     return MakeVerticalScroller(column);
 }
 
-void MainActivity::refreshDownloadsPage() {
-    if (!downloadsList_) {
-        return;
+bool MainActivity::isTopActivity() const {
+    const auto stack = brls::Application::getActivitiesStack();
+    return !stack.empty() && stack.back() == this;
+}
+
+void MainActivity::onResume() {
+    // Voltando de outra tela: o borealis devolve o foco salvo logo depois deste
+    // método; só então é seguro recriar a lista.
+    if (downloadsDirty_) {
+        retryDownloadsRefresh();
+    }
+}
+
+void MainActivity::retryDownloadsRefresh() {
+    // A tela de cima só sai da pilha ao fim da animação: tenta de novo até lá.
+    std::shared_ptr<bool> alive = alive_;
+    brls::delay(150, [this, alive]() {
+        if (!*alive || page_ != Page::Downloads || !downloadsDirty_) {
+            return;
+        }
+        if (isTopActivity()) {
+            refreshDownloadsPage();
+        } else if (brls::Application::getActivitiesStack().size() > 1) {
+            retryDownloadsRefresh();
+        }
+    });
+}
+
+namespace {
+bool IsInside(brls::View* view, brls::View* ancestor) {
+    for (; view; view = view->getParent()) {
+        if (view == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+NVGcolor StateColor(const DownloadItem& item) {
+    return item.state == DownloadState::Failed ? palette::danger()
+           : item.state == DownloadState::Done ? palette::ok()
+                                               : palette::muted();
+}
+
+constexpr float kTrackWidth = 640;
+}  // namespace
+
+void MainActivity::rebuildDownloadRows(const std::vector<DownloadItem>& items) {
+    // Tira o foco da lista antes de apagar as linhas (o foco numa linha apagada
+    // derrubava o app ao baixar com esta aba aberta).
+    brls::View* focus = brls::Application::getCurrentFocus();
+    std::uint64_t focusedId = 0;
+    const bool focusInList = IsInside(focus, downloadsList_);
+    if (focusInList) {
+        for (const auto& row : downloadRows_) {
+            if (IsInside(focus, row.row)) {
+                focusedId = row.id;
+            }
+        }
+        if (clearButton_) {
+            brls::Application::giveFocus(clearButton_);
+        }
     }
     downloadsList_->clearViews();
-    const auto items = DownloadManager::instance().snapshot();
+    downloadRows_.clear();
     if (items.empty()) {
         downloadsList_->addView(MakeLabel("Nenhum download ainda. Escolha uma tradução e toque em Instalar.", 18, palette::muted()));
         return;
     }
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         const DownloadItem& item = *it;
+        DownloadRow refs;
+        refs.id = item.id;
         auto* row = new brls::Box(brls::Axis::ROW);
         row->setAlignItems(brls::AlignItems::CENTER);
         row->setPadding(12, 16, 12, 16);
@@ -579,95 +719,138 @@ void MainActivity::refreshDownloadsPage() {
         row->setBackgroundColor(palette::surface());
         row->setFocusable(true);
         row->setHighlightCornerRadius(12);
+        refs.row = row;
 
-        auto* image = new RemoteImage();
-        image->setWidth(160);
-        image->setHeight(90);
-        image->setCornerRadius(8);
-        image->setUrl(item.coverUrl, 160, 90);
-        row->addView(image);
+        if (item.kind != JobKind::HubUpdate) {
+            auto* image = new RemoteImage();
+            image->setWidth(160);
+            image->setHeight(90);
+            image->setCornerRadius(8);
+            image->setMarginRight(18);
+            image->setUrl(item.coverUrl, 160, 90);
+            row->addView(image);
+        }
 
         auto* texts = new brls::Box(brls::Axis::COLUMN);
         texts->setGrow(1);
-        texts->setMarginLeft(18);
         texts->addView(MakeLabel(item.detail.empty() ? item.name : item.name + "  —  " + item.detail, 20, palette::text()));
-        auto* status = MakeLabel(StateLabel(item), 15,
-                                 item.state == DownloadState::Failed ? palette::danger()
-                                 : item.state == DownloadState::Done ? palette::ok()
-                                                                     : palette::muted());
-        status->setMarginTop(4);
-        texts->addView(status);
-        if (item.state == DownloadState::Downloading || item.state == DownloadState::Installing) {
-            const float fraction = item.totalBytes > 0 ? static_cast<float>(item.downloadedBytes) / item.totalBytes : 0.05f;
-            auto* track = new brls::Box(brls::Axis::ROW);
-            track->setHeight(6);
-            track->setWidth(640);
-            track->setMarginTop(10);
-            track->setCornerRadius(3);
-            track->setBackgroundColor(palette::surfaceStrong());
-            auto* fill = new brls::Box();
-            fill->setHeight(6);
-            fill->setWidth(640 * std::min(1.0f, fraction));
-            fill->setCornerRadius(3);
-            fill->setBackgroundColor(palette::accent());
-            track->addView(fill);
-            texts->addView(track);
-        }
+        refs.status = MakeLabel(StateLabel(item), 15, StateColor(item));
+        refs.status->setMarginTop(4);
+        texts->addView(refs.status);
+        refs.track = new brls::Box(brls::Axis::ROW);
+        refs.track->setHeight(6);
+        refs.track->setWidth(kTrackWidth);
+        refs.track->setMarginTop(10);
+        refs.track->setCornerRadius(3);
+        refs.track->setBackgroundColor(palette::surfaceStrong());
+        refs.fill = new brls::Box();
+        refs.fill->setHeight(6);
+        refs.fill->setCornerRadius(3);
+        refs.fill->setBackgroundColor(palette::accent());
+        refs.track->addView(refs.fill);
+        texts->addView(refs.track);
         row->addView(texts);
 
-        const bool active = item.state == DownloadState::Queued || item.state == DownloadState::Downloading;
-        if (active) {
-            const std::uint64_t id = item.id;
-            row->registerAction("Cancelar", brls::BUTTON_A, [id](brls::View*) {
-                DownloadManager::instance().cancel(id);
-                return true;
-            });
-        } else {
-            const std::string entryId = item.entryId;
-            row->registerClickAction([entryId](brls::View*) {
-                OpenDetails(entryId);
-                return true;
-            });
-        }
+        // A ação é decidida na hora do toque, pelo estado atual do item: assim a
+        // linha não precisa ser recriada quando o estado muda.
+        const std::uint64_t id = item.id;
+        row->registerAction("OK", brls::BUTTON_A, [id](brls::View*) {
+            DownloadManager& manager = DownloadManager::instance();
+            for (const DownloadItem& current : manager.snapshot()) {
+                if (current.id != id) {
+                    continue;
+                }
+                const bool active = current.state == DownloadState::Queued || current.state == DownloadState::Downloading;
+                if (current.kind == JobKind::HubUpdate) {
+                    if (current.state == DownloadState::Pending) {
+                        manager.start(id);
+                    } else if (current.state == DownloadState::Done) {
+                        updater::RestartToApply();
+                    } else if (current.state == DownloadState::Failed || current.state == DownloadState::Cancelled) {
+                        updater::CheckAsync([](const updater::UpdateInfo& info) { OfferUpdate(info); });
+                    } else if (active) {
+                        manager.cancel(id);
+                    }
+                } else if (active) {
+                    manager.cancel(id);
+                } else {
+                    OpenDetails(current.entryId);
+                }
+                break;
+            }
+            return true;
+        });
         downloadsList_->addView(row);
+        downloadRows_.push_back(refs);
+    }
+    if (focusInList) {
+        brls::View* target = downloadRows_.front().row;
+        for (const auto& row : downloadRows_) {
+            if (row.id == focusedId) {
+                target = row.row;
+            }
+        }
+        brls::Application::giveFocus(target);
     }
 }
 
+void MainActivity::refreshDownloadsPage() {
+    if (!downloadsList_) {
+        return;
+    }
+    if (!isTopActivity()) {
+        // Outra tela (detalhes, diálogo) por cima guarda um ponteiro para o foco
+        // desta; recriar agora o deixaria solto. Atualiza ao voltar.
+        downloadsDirty_ = true;
+        return;
+    }
+    downloadsDirty_ = false;
+    const auto items = DownloadManager::instance().snapshot();
+    bool sameRows = items.size() == downloadRows_.size() && !items.empty();
+    for (std::size_t i = 0; sameRows && i < items.size(); ++i) {
+        sameRows = downloadRows_[i].id == items[items.size() - 1 - i].id;
+    }
+    if (!sameRows) {
+        rebuildDownloadRows(items);
+    }
+    for (std::size_t i = 0; i < downloadRows_.size(); ++i) {
+        const DownloadItem& item = items[items.size() - 1 - i];
+        DownloadRow& refs = downloadRows_[i];
+        refs.status->setText(StateLabel(item));
+        refs.status->setTextColor(StateColor(item));
+        const bool running = item.state == DownloadState::Downloading || item.state == DownloadState::Installing;
+        refs.track->setVisibility(running ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+        const float fraction = item.totalBytes > 0 ? static_cast<float>(item.downloadedBytes) / item.totalBytes : 0.05f;
+        refs.fill->setWidth(kTrackWidth * std::min(1.0f, fraction));
+    }
+}
+
+void OfferRestart() {
+    auto* dialog = new brls::Dialog(
+        "Atualização do MIL Hub baixada.\n\nReinicie o app para aplicar. Se preferir continuar agora, ela será "
+        "aplicada automaticamente quando você fechar o MIL Hub.");
+    dialog->addButton("Reiniciar agora", []() { updater::RestartToApply(); });
+    dialog->addButton("Depois", []() {});
+    dialog->open();
+}
+
 void OfferUpdate(const updater::UpdateInfo& info) {
+    DownloadManager::instance().setHubUpdateReadyHandler([]() { OfferRestart(); });
+    if (updater::PendingBuild() == info.build) {
+        // Já baixada numa sessão anterior: só falta reiniciar.
+        DownloadManager::instance().enqueueHubUpdate(info, false);
+        OfferRestart();
+        return;
+    }
     std::string text = "Nova versão do MIL Hub disponível\n\nAtual: " + updater::CurrentLabel() + "\nNova: " + info.version +
                        " (build " + std::to_string(info.build) + ", " + info.commit + ")";
     if (!info.notes.empty()) {
         text += "\n\n" + info.notes;
     }
+    text += "\n\nO download segue na aba Downloads enquanto você usa o app.";
     auto* dialog = new brls::Dialog(text);
-    dialog->addButton("Atualizar agora", [info]() {
-        auto* progress = new brls::Dialog("Baixando a atualização...");
-        progress->setCancelable(false);
-        progress->open();
-        RunHeavy([info, progress]() {
-            std::string error;
-            const bool ok = updater::Install(
-                info,
-                [](std::uint64_t, std::uint64_t) {},
-                error);
-            brls::sync([ok, error, progress]() {
-                progress->close([ok, error]() {
-                    auto* done = new brls::Dialog(ok ? "Atualização instalada.\n\nFeche e abra o MIL Hub de novo para usar a nova versão."
-                                                     : "Não foi possível atualizar:\n" + error);
-                    if (ok) {
-                        done->addButton("Fechar o MIL Hub", []() { brls::Application::quit(); });
-                        done->setCancelable(false);
-                    } else {
-                        done->addButton("OK", []() {});
-                    }
-                    done->open();
-                });
-            });
-        });
-    });
-    dialog->addButton("Depois", []() {});
-    const int build = info.build;
-    dialog->addButton("Ignorar esta versão", [build]() { updater::SkipBuild(build); });
+    dialog->addButton("Atualizar agora", [info]() { DownloadManager::instance().enqueueHubUpdate(info, true); });
+    dialog->addButton("Depois", [info]() { DownloadManager::instance().enqueueHubUpdate(info, false); });
     dialog->open();
 }
 

@@ -15,6 +15,7 @@
 #include <string>
 
 #include "app/threads.hpp"
+#include "app/updater.hpp"
 #include <unordered_map>
 #include <thread>
 #include <vector>
@@ -93,9 +94,10 @@ private:
 };
 
 // ---------------------------------------------------------------- downloads
-enum class DownloadState { Queued, Downloading, Installing, Done, Failed, Cancelled };
+// Pending: na lista, mas só começa quando o usuário pedir (atualização "Depois").
+enum class DownloadState { Pending, Queued, Downloading, Installing, Done, Failed, Cancelled };
 
-enum class JobKind { Package, Uninstall, CheatBuild, SaveVariant };
+enum class JobKind { Package, Uninstall, CheatBuild, SaveVariant, HubUpdate };
 
 struct DownloadItem {
     std::uint64_t id = 0;
@@ -121,6 +123,11 @@ public:
     std::uint64_t enqueueCheat(const mil::CatalogEntry& entry, const mil::CheatBuildRecord& build);
     // Saves: restaura o original antes de aplicar outra variante (o backup é sempre do save do jogador).
     std::uint64_t enqueueSave(const mil::CatalogEntry& entry, const mil::SaveVariantRecord& variant);
+    // Atualização do próprio MIL Hub: start=false deixa o item pendente na aba.
+    std::uint64_t enqueueHubUpdate(const updater::UpdateInfo& info, bool start);
+    void start(std::uint64_t id);
+    // Chamado (thread da interface) quando a atualização termina de baixar.
+    void setHubUpdateReadyHandler(std::function<void()> handler) { hubUpdateReady_ = std::move(handler); }
     void cancel(std::uint64_t id);
     void clearFinished();
 
@@ -146,6 +153,7 @@ private:
         mil::SaveVariantRecord save;
         bool hasInstalledTitle = false;
         mil::InstalledTitle installedTitle;
+        updater::UpdateInfo update;
     };
     std::uint64_t enqueue(JobKind kind, Job job, const std::string& detail);
     DownloadItem* find(std::uint64_t id);
@@ -164,6 +172,7 @@ private:
     std::vector<std::pair<std::size_t, Listener>> listeners_;
     std::size_t nextListener_ = 1;
     std::atomic<long long> lastNotifyMs_{0};
+    std::function<void()> hubUpdateReady_;
 };
 
 std::string FormatBytes(std::uint64_t bytes);

@@ -54,6 +54,12 @@ int main(int argc, char* argv[]) {
 
     hub::diag::Step("interface criada");
 
+#if !defined(__SWITCH__)
+    // Testes no PC: fecha sozinho depois de N ms (o teclado do simulador não tem "+").
+    if (const char* quitMs = std::getenv("MIL_HUB_TEST_QUIT_MS")) {
+        brls::delay(static_cast<long>(std::atol(quitMs)), []() { brls::Application::quit(); });
+    }
+#endif
     bool firstFrame = true;
     while (brls::Application::mainLoop()) {
         if (firstFrame) {
@@ -62,6 +68,7 @@ int main(int argc, char* argv[]) {
         }
     }
     hub::diag::Step("saída normal");
+    hub::updater::ApplyPendingAtExit();
     curl_global_cleanup();
 #if defined(__SWITCH__)
     if (nsReady) {

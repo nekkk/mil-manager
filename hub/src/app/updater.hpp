@@ -3,10 +3,14 @@
 //
 // O CI publica cada build da branch `next` no release `hub-next` do GitHub
 // (mil_hub.nro + latest.json). Ao abrir, o Hub lê o latest.json; se o build for
-// mais novo, pergunta ao usuário. A troca segue o mesmo cuidado do sphaira:
-// baixa para uma área temporária, confere tamanho/SHA-256/assinatura do NRO,
-// guarda cópia do atual, grava por cima e confere de novo; se algo falhar,
-// restaura a cópia.
+// mais novo, pergunta ao usuário. O download vai para a fila de Downloads e só
+// baixa e confere (tamanho/SHA-256/assinatura do NRO) numa área temporária.
+//
+// A troca do .nro é feita na SAÍDA do app (ApplyPendingAtExit): enquanto o app
+// roda, o romfs mantém o próprio .nro aberto e o sistema de arquivos do console
+// recusa gravar por cima dele (o emulador não reclama). Na saída: romfsExit,
+// cópia de segurança, grava, confere; se falhar, restaura. Com "Reiniciar",
+// pede ao hbloader para abrir o .nro de novo (envSetNextLoad).
 
 #include <cstdint>
 #include <functional>
@@ -38,11 +42,21 @@ void SetExecutablePath(const std::string& argv0);
 const std::string& ExecutablePath();
 
 // Consulta em segundo plano; chama onAvailable (thread da interface) só se houver
-// build mais novo que o atual e que o usuário não pediu para ignorar.
+// build mais novo que o atual.
 void CheckAsync(std::function<void(const UpdateInfo&)> onAvailable);
-void SkipBuild(int build);
 
-// Baixa e instala (rodar fora da thread da interface). progress(feito, total).
-bool Install(const UpdateInfo& info, const std::function<void(std::uint64_t, std::uint64_t)>& progress, std::string& error);
+// Baixa e confere a atualização na área temporária (fora da thread da interface).
+// Deixa-a pendente para ser aplicada na saída do app.
+bool Download(const UpdateInfo& info, const std::function<void(std::uint64_t, std::uint64_t)>& progress, std::string& error);
+
+// Build já baixado e conferido aguardando a saída do app (0 = nenhum).
+int PendingBuild();
+
+// Fecha o app; a atualização pendente é aplicada e o MIL Hub é aberto de novo.
+void RestartToApply();
+
+// Chamado no main depois do laço da interface: aplica a atualização pendente
+// (se houver) e, se pedido, agenda a reabertura do app.
+void ApplyPendingAtExit();
 
 }  // namespace hub::updater

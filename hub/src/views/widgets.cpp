@@ -47,6 +47,7 @@ PillButton::PillButton(const std::string& text, bool primary, std::function<void
     setAlignItems(brls::AlignItems::CENTER);
     setJustifyContent(brls::JustifyContent::CENTER);
     setHeight(50);
+    setShrink(0);  // nunca espremer o texto do botão
     setPadding(0, 28, 0, 28);
     setCornerRadius(25);
     setHighlightCornerRadius(25);
@@ -63,7 +64,14 @@ PillButton::PillButton(const std::string& text, bool primary, std::function<void
     addGestureRecognizer(new brls::TapGestureRecognizer(this));
 }
 
-void PillButton::setText(const std::string& text) { label_->setText(text); }
+void PillButton::setText(const std::string& text) {
+    if (label_->getFullText() == text) {
+        return;
+    }
+    label_->setText(text);
+    label_->invalidate();  // remede o rótulo: o botão acompanha o novo texto
+    invalidate();
+}
 
 void PillButton::setPrimary(bool primary) {
     setBackgroundColor(primary ? palette::accent() : palette::surfaceStrong());
