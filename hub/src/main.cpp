@@ -31,6 +31,12 @@ int main(int argc, char* argv[]) {
     // Inicializa o curl uma única vez, na thread principal, antes de qualquer
     // thread de rede (curl_global_init não é seguro entre threads).
     hub::diag::Step(curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK ? "curl ok" : "curl_global_init falhou");
+#if defined(__SWITCH__)
+    // ns aberto pelo app inteiro (espaço livre da NAND e consultas de jogos); as
+    // demais chamadas a nsInitialize/nsExit só mexem no contador de referências.
+    const bool nsReady = R_SUCCEEDED(nsInitialize());
+    hub::diag::Step(nsReady ? "ns ok" : "ns indisponível");
+#endif
 
     // Por enquanto a interface é só em português.
     brls::Platform::APP_LOCALE_DEFAULT = brls::LOCALE_PT_BR;
@@ -57,5 +63,10 @@ int main(int argc, char* argv[]) {
     }
     hub::diag::Step("saída normal");
     curl_global_cleanup();
+#if defined(__SWITCH__)
+    if (nsReady) {
+        nsExit();
+    }
+#endif
     return EXIT_SUCCESS;
 }

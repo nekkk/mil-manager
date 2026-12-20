@@ -5,8 +5,11 @@
 #include <vector>
 
 #include <borealis.hpp>
+#include <map>
 
 namespace hub {
+
+enum class SortMode { Recent, Oldest, AZ, ZA, Installed };
 
 enum class Page { Home, Translations, Mods, Cheats, Saves, Downloads, About, Search };
 
@@ -23,7 +26,10 @@ public:
 private:
     brls::Box* buildTopBar();
     brls::View* buildHome();
-    brls::View* buildGrid(const std::string& title, const std::vector<const void*>& entries);
+    brls::View* buildGrid(const std::string& title, const std::vector<const void*>& entries, bool sortable = false);
+    brls::View* buildSortBar(bool withDates);
+    SortMode sortFor(Page page) const;
+    std::map<Page, SortMode> sort_;
     brls::View* buildExtras(Page page);
     brls::View* buildDownloads();
     brls::View* buildAbout();

@@ -66,12 +66,10 @@ std::string FreeSpaceLabel() {
 std::string NandFreeSpaceLabel() {
 #if defined(__SWITCH__)
     // Memória interna (partição do usuário), onde ficam jogos e saves instalados.
-    if (R_FAILED(nsInitialize())) {
-        return {};
-    }
+    // A sessão do ns fica aberta pelo app inteiro (main.cpp); abrir e fechar a cada
+    // atualização da barra concorria com outras threads que também usam o ns.
     s64 freeBytes = 0;
     const Result rc = nsGetFreeSpaceSize(NcmStorageId_BuiltInUser, &freeBytes);
-    nsExit();
     if (R_FAILED(rc) || freeBytes < 0) {
         return {};
     }
@@ -716,6 +714,10 @@ void DownloadManager::workerMain() {
                                     notify(false);
                                 }};
         const mil::InstalledTitle* installed = job.hasInstalledTitle ? &job.installedTitle : nullptr;
+        static const char* kKindNames[] = {"pacote", "remoção", "trapaça", "save"};
+        diag::Step(std::string("fila: início ") + kKindNames[static_cast<int>(item.kind)] + " " + job.entry.id +
+                   (job.url.empty() ? std::string() : " (" + job.url.substr(0, job.url.find('/', 8)) + ")") +
+                   (installed ? " [jogo instalado]" : ""));
         {
             mil::HttpCancelScope cancelScope(&cancelCurrent_);
             // Recibos lidos do cartão nesta thread (não compartilha o vetor da interface).
@@ -763,6 +765,7 @@ void DownloadManager::workerMain() {
             }
         }
 
+        diag::Step(std::string("fila: fim ") + job.entry.id + (ok ? " ok" : " erro: " + error));
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (DownloadItem* current = find(item.id)) {

@@ -5,6 +5,8 @@
 #include "app/threads.hpp"
 #include "app/updater.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 
@@ -13,6 +15,49 @@
 
 namespace hub {
 void OfferUpdate(const updater::UpdateInfo& info);  // definido mais abaixo
+
+bool LessByName(const mil::CatalogEntry* a, const mil::CatalogEntry* b) {
+    return std::lexicographical_compare(a->name.begin(), a->name.end(), b->name.begin(), b->name.end(), [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x)) < std::tolower(static_cast<unsigned char>(y));
+    });
+}
+
+const std::string& EntryDate(const mil::CatalogEntry* entry) {
+    return entry->updatedAt.empty() ? entry->addedAt : entry->updatedAt;
+}
+
+// Ordena (ou filtra, em "Instalados") uma lista de entradas.
+std::vector<const mil::CatalogEntry*> SortEntries(std::vector<const mil::CatalogEntry*> entries, SortMode mode) {
+    switch (mode) {
+        case SortMode::Recent:
+            std::stable_sort(entries.begin(), entries.end(), [](const auto* a, const auto* b) {
+                return EntryDate(a) != EntryDate(b) ? EntryDate(a) > EntryDate(b) : LessByName(a, b);
+            });
+            break;
+        case SortMode::Oldest:
+            std::stable_sort(entries.begin(), entries.end(), [](const auto* a, const auto* b) {
+                const std::string& da = a->addedAt.empty() ? EntryDate(a) : a->addedAt;
+                const std::string& db = b->addedAt.empty() ? EntryDate(b) : b->addedAt;
+                return da != db ? da < db : LessByName(a, b);
+            });
+            break;
+        case SortMode::AZ:
+            std::stable_sort(entries.begin(), entries.end(), LessByName);
+            break;
+        case SortMode::ZA:
+            std::stable_sort(entries.begin(), entries.end(), [](const auto* a, const auto* b) { return LessByName(b, a); });
+            break;
+        case SortMode::Installed: {
+            CatalogStore& store = CatalogStore::instance();
+            entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                         [&store](const auto* entry) { return !store.isInstalled(*entry); }),
+                          entries.end());
+            std::stable_sort(entries.begin(), entries.end(), LessByName);
+            break;
+        }
+    }
+    return entries;
+}
 
 namespace {
 
@@ -116,7 +161,7 @@ void MainActivity::onContentAvailable() {
         // Página inicial alternativa, usada pelas capturas automáticas no PC.
         const char* start = std::getenv("MIL_HUB_START_PAGE");
         const std::string startPage = start ? start : "";
-        showPage(startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : startPage == "about" ? Page::About : Page::Home);
+        showPage(startPage == "translations" ? Page::Translations : startPage == "mods" ? Page::Mods : startPage == "cheats" ? Page::Cheats : startPage == "saves" ? Page::Saves : startPage == "about" ? Page::About : Page::Home);
         if (const char* open = std::getenv("MIL_HUB_OPEN_DETAILS")) {
             OpenDetails(open);
         }
@@ -173,9 +218,9 @@ brls::Box* MainActivity::buildTopBar() {
     spacer->setGrow(1);
     bar->addView(spacer);
 
+    // Espaço livre no canto direito (o botão "Buscar" saiu; a busca segue no Y).
     auto* storage = new brls::Box(brls::Axis::COLUMN);
     storage->setAlignItems(brls::AlignItems::FLEX_END);
-    storage->setMarginRight(16);
     spaceLabel_ = MakeLabel("", 13, palette::muted());
     nandLabel_ = MakeLabel("", 13, palette::muted());
     nandLabel_->setMarginTop(2);
@@ -183,22 +228,6 @@ brls::Box* MainActivity::buildTopBar() {
     storage->addView(nandLabel_);
     bar->addView(storage);
 
-    auto* search = new brls::Box(brls::Axis::ROW);
-    search->setPadding(8, 14, 8, 14);
-    search->setCornerRadius(18);
-    search->setHighlightCornerRadius(18);
-    search->setBackgroundColor(palette::surfaceStrong());
-    search->setFocusable(true);
-    search->setShrink(0);
-    auto* searchLabel = MakeLabel("Buscar", 15, palette::text());
-    searchLabel->setShrink(0);
-    search->addView(searchLabel);
-    search->registerClickAction([this](brls::View*) {
-        openSearch();
-        return true;
-    });
-    search->addGestureRecognizer(new brls::TapGestureRecognizer(search));
-    bar->addView(search);
     return bar;
 }
 
@@ -257,10 +286,12 @@ void MainActivity::showPage(Page page) {
             view = buildHome();
             break;
         case Page::Translations:
-            view = buildGrid("Traduções e dublagens", toVoid(store.bySection(mil::ContentSection::Translations)));
+            view = buildGrid("Traduções e dublagens",
+                             toVoid(SortEntries(store.bySection(mil::ContentSection::Translations), sortFor(page))), true);
             break;
         case Page::Mods:
-            view = buildGrid("Modificações", toVoid(store.bySection(mil::ContentSection::ModsTools)));
+            view = buildGrid("Modificações", toVoid(SortEntries(store.bySection(mil::ContentSection::ModsTools), sortFor(page))),
+                             true);
             break;
         case Page::Cheats:
         case Page::Saves:
@@ -377,12 +408,57 @@ brls::View* MainActivity::buildHome() {
     return MakeVerticalScroller(column);
 }
 
-brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<const void*>& entries) {
+SortMode MainActivity::sortFor(Page page) const {
+    auto it = sort_.find(page);
+    if (it != sort_.end()) {
+        return it->second;
+    }
+    // Catálogo: novidades primeiro. Trapaças/saves não têm datas: ordem alfabética.
+    return (page == Page::Cheats || page == Page::Saves) ? SortMode::AZ : SortMode::Recent;
+}
+
+brls::View* MainActivity::buildSortBar(bool withDates) {
+    auto* bar = new brls::Box(brls::Axis::ROW);
+    bar->setAlignItems(brls::AlignItems::CENTER);
+    bar->setMarginBottom(16);
+    auto* label = MakeLabel("Ordenar:", 15, palette::muted());
+    label->setMarginRight(12);
+    bar->addView(label);
+    struct Option {
+        SortMode mode;
+        const char* text;
+        bool needsDates;
+    };
+    static const Option kOptions[] = {{SortMode::Recent, "Recentes", true},
+                                      {SortMode::Oldest, "Antigos", true},
+                                      {SortMode::AZ, "A–Z", false},
+                                      {SortMode::ZA, "Z–A", false},
+                                      {SortMode::Installed, "Instalados", false}};
+    const SortMode current = sortFor(page_);
+    for (const auto& option : kOptions) {
+        if (option.needsDates && !withDates) {
+            continue;
+        }
+        const SortMode mode = option.mode;
+        auto* button = new PillButton(option.text, mode == current, [this, mode]() {
+            sort_[page_] = mode;
+            showPage(page_);
+        });
+        button->setMarginRight(8);
+        bar->addView(button);
+    }
+    return bar;
+}
+
+brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<const void*>& entries, bool sortable) {
     auto* column = new brls::Box(brls::Axis::COLUMN);
     column->setPadding(10, 40, 30, 40);
     auto* heading = MakeLabel(title + "  (" + std::to_string(entries.size()) + ")", 24, palette::text());
-    heading->setMarginBottom(16);
+    heading->setMarginBottom(sortable ? 10 : 16);
     column->addView(heading);
+    if (sortable) {
+        column->addView(buildSortBar(true));
+    }
     if (entries.empty()) {
         column->addView(MakeLabel("Nada encontrado.", 18, palette::muted()));
         return MakeVerticalScroller(column);
@@ -430,11 +506,12 @@ brls::View* MainActivity::buildExtras(Page page) {
     auto* hint = MakeLabel(std::to_string(all.size()) + " jogos com " + what + " disponíveis. Use Buscar (Y) para encontrar qualquer um deles.",
                            15, palette::muted());
     hint->setMarginTop(4);
-    hint->setMarginBottom(16);
+    hint->setMarginBottom(12);
     column->addView(hint);
+    column->addView(buildSortBar(false));  // sem datas nestes índices: A–Z, Z–A, Instalados
 
-    std::vector<const mil::CatalogEntry*> shown = mine;
-    if (shown.empty()) {
+    std::vector<const mil::CatalogEntry*> shown = SortEntries(mine, sortFor(page));
+    if (mine.empty()) {
         // Nenhum jogo instalado detectado (ex.: emulador sem lista): mostra uma amostra.
         auto* none = MakeLabel("Nenhum jogo instalado com " + what + " foi encontrado. Alguns títulos disponíveis:", 17,
                                palette::muted());
@@ -446,6 +523,10 @@ brls::View* MainActivity::buildExtras(Page page) {
                 shown.push_back(&all[i]);
             }
         }
+    }
+    if (shown.empty() && sortFor(page) == SortMode::Installed) {
+        column->addView(MakeLabel(std::string("Nenhum ") + (cheats ? "pacote de trapaças instalado." : "save aplicado."), 17,
+                                  palette::muted()));
     }
     constexpr int kPerRow = 6;
     brls::Box* row = nullptr;
