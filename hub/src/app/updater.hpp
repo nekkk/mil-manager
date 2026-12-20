@@ -57,6 +57,7 @@ void RestartToApply();
 
 // Chamado no main depois do laço da interface: aplica a atualização pendente
 // (se houver) e, se pedido, agenda a reabertura do app.
-void ApplyPendingAtExit();
+// Retorna true se o app vai ser reaberto (reinício pedido).
+bool ApplyPendingAtExit();
 
 }  // namespace hub::updater

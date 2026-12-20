@@ -11,6 +11,10 @@
 
 #include "views/main_activity.hpp"
 
+#if defined(__SWITCH__)
+extern "C" void hubRequestExitToHome(void);
+#endif
+
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "-d") {
@@ -68,7 +72,19 @@ int main(int argc, char* argv[]) {
         }
     }
     hub::diag::Step("saída normal");
-    hub::updater::ApplyPendingAtExit();
+    const bool restarting = hub::updater::ApplyPendingAtExit();
+#if defined(__SWITCH__)
+    // Pelo atalho na tela inicial (forwarder), sair de verdade em vez de voltar
+    // ao carregador, que reabriria o app.
+    u64 programId = 0;
+    if (!restarting && appletType == AppletType_Application &&
+        R_SUCCEEDED(svcGetInfo(&programId, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) && programId == 0x01004D494C480000ULL) {
+        hub::diag::Step("saindo para o menu do console");
+        hubRequestExitToHome();
+    }
+#else
+    (void)restarting;
+#endif
     curl_global_cleanup();
 #if defined(__SWITCH__)
     if (nsReady) {

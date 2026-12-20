@@ -27,6 +27,14 @@
 
 static int nxlink_sock = -1;
 
+// Pedido de saída do processo (atalho na tela inicial): ver hubRequestExitToHome.
+static bool g_exitToHome = false;
+
+void hubRequestExitToHome(void)
+{
+    g_exitToHome = true;
+}
+
 void userAppInit()
 {
     printf("userAppInit\n");
@@ -76,4 +84,10 @@ void userAppExit()
     socketExit();
 
     appletUnlockExit();
+
+    // Aberto pelo atalho da tela inicial, o carregador abriria o MIL Hub de novo
+    // ao voltar do main (o "+" parecia só recarregar a tela). Encerra o processo
+    // aqui para voltar ao menu do console.
+    if (g_exitToHome)
+        svcExitProcess();
 }

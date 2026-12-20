@@ -291,16 +291,23 @@ void CatalogStore::loadExtrasAsync(std::function<void(bool, const std::string&)>
         std::string body;
         std::string error;
         std::string problems;
-        if (FetchIndex(mil::DeriveCheatsSummaryLocation(catalogSource), mil::kCheatsSummaryCachePath, body, result->cheatsSource,
-                       error) &&
-            mil::LoadCheatsIndexFromJsonString(body, result->cheats, error)) {
+        diag::Step("trapaças: baixando índice");
+        const bool cheatsFetched = FetchIndex(mil::DeriveCheatsSummaryLocation(catalogSource), mil::kCheatsSummaryCachePath, body,
+                                              result->cheatsSource, error);
+        diag::Step("trapaças: " + std::to_string(body.size()) + " bytes" + (cheatsFetched ? "" : " (falhou: " + error + ")"));
+        if (cheatsFetched && mil::LoadCheatsIndexFromJsonString(body, result->cheats, error)) {
+            diag::Step("trapaças: índice lido");
             mil::ApplyCheatPackDefaults(result->cheats, result->cheatsSource);
         } else {
             problems += "Trapaças: " + error + "\n";
         }
         error.clear();
-        if (!FetchIndex(mil::DeriveSavesIndexLocation(catalogSource), mil::kSavesIndexCachePath, body, result->savesSource, error) ||
-            !mil::LoadSavesIndexFromJsonString(body, result->saves, error)) {
+        std::string().swap(body);  // libera os MB do índice de trapaças antes do próximo
+        diag::Step("saves: baixando índice");
+        const bool savesFetched =
+            FetchIndex(mil::DeriveSavesIndexLocation(catalogSource), mil::kSavesIndexCachePath, body, result->savesSource, error);
+        diag::Step("saves: " + std::to_string(body.size()) + " bytes" + (savesFetched ? "" : " (falhou: " + error + ")"));
+        if (!savesFetched || !mil::LoadSavesIndexFromJsonString(body, result->saves, error)) {
             problems += "Saves: " + error + "\n";
         }
         result->ok = !result->cheats.titles.empty() || !result->saves.titles.empty();
@@ -588,12 +595,12 @@ void DownloadManager::start(std::uint64_t id) {
     notify(true);
 }
 
-std::uint64_t DownloadManager::enqueueInstall(const mil::CatalogEntry& entry) {
+std::uint64_t DownloadManager::enqueueInstall(const mil::CatalogEntry& entry, const mil::CatalogVariant* variant) {
     Job job;
-    job.entry = entry;
-    job.url = CatalogStore::instance().resolveDownloadUrl(entry);
+    job.entry = mil::ResolveEntryForVariant(entry, variant);  // mesmo id; arquivo/versão da variante
+    job.url = CatalogStore::instance().resolveDownloadUrl(job.entry);
     FillInstalled(entry, job.hasInstalledTitle, job.installedTitle);
-    return enqueue(JobKind::Package, std::move(job), {});
+    return enqueue(JobKind::Package, std::move(job), variant ? "versão " + mil::VariantDisplayLabel(*variant) : std::string());
 }
 
 std::uint64_t DownloadManager::enqueueUninstall(const mil::CatalogEntry& entry) {

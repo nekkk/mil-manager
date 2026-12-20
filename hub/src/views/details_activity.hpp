@@ -19,6 +19,8 @@ public:
 private:
     void refreshAction();
     const mil::CheatBuildRecord* suggestedCheatBuild() const;
+    const mil::CatalogVariant* suggestedVariant() const;
+    void addPackageVariants(brls::Box* container, const mil::CatalogEntry& entry);
     void addCheatBuilds(brls::Box* container, const mil::CatalogEntry& entry);
     void addSaveVariants(brls::Box* container, const mil::CatalogEntry& entry);
 

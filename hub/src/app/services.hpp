@@ -117,7 +117,8 @@ class DownloadManager {
 public:
     static DownloadManager& instance();
 
-    std::uint64_t enqueueInstall(const mil::CatalogEntry& entry);
+    // Pacotes por versão do jogo: variant escolhe o arquivo (nullptr = pacote único).
+    std::uint64_t enqueueInstall(const mil::CatalogEntry& entry, const mil::CatalogVariant* variant = nullptr);
     std::uint64_t enqueueUninstall(const mil::CatalogEntry& entry);
     // Trapaças: um build por vez (substitui o build instalado do mesmo jogo).
     std::uint64_t enqueueCheat(const mil::CatalogEntry& entry, const mil::CheatBuildRecord& build);

@@ -1,4 +1,6 @@
 #include "views/main_activity.hpp"
+#include "mil/http.hpp"
+#include "mil/compatibility.hpp"
 
 #include "app/diag.hpp"
 #include "app/forwarder.hpp"
@@ -197,6 +199,37 @@ void MainActivity::onContentAvailable() {
             content_->addView(buildMessage("Não foi possível carregar o catálogo", message));
             return;
         }
+#if !defined(__SWITCH__)
+        // Só no PC: confere se cada link de download do catálogo responde.
+        if (std::getenv("MIL_HUB_CHECK_LINKS")) {
+            RunHeavy([]() {
+                CatalogStore& store = CatalogStore::instance();
+                int failures = 0;
+                for (const auto& entry : store.catalog().entries) {
+                    std::vector<mil::CatalogEntry> targets;
+                    if (mil::EntryHasVariants(entry)) {
+                        for (const auto* variant : mil::CollectAllVariants(entry)) {
+                            targets.push_back(mil::ResolveEntryForVariant(entry, variant));
+                        }
+                    } else {
+                        targets.push_back(entry);
+                    }
+                    for (const auto& target : targets) {
+                        mil::HttpDownloadInfo info;
+                        std::string error;
+                        const std::string url = store.resolveDownloadUrl(target);
+                        const bool ok = !url.empty() && mil::HttpGetDownloadInfo(url, info, error);
+                        failures += ok ? 0 : 1;
+                        std::printf("LINK %s %s %s %llu %s\n", ok ? "ok" : "FALHA", entry.id.c_str(), target.packageVersion.c_str(),
+                                    static_cast<unsigned long long>(info.contentLength), error.c_str());
+                        std::fflush(stdout);
+                    }
+                }
+                std::printf("LINKS FIM falhas=%d\n", failures);
+                std::fflush(stdout);
+            });
+        }
+#endif
         // Página inicial alternativa, usada pelas capturas automáticas no PC.
         const char* start = std::getenv("MIL_HUB_START_PAGE");
         const std::string startPage = start ? start : "";

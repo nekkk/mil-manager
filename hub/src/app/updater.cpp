@@ -301,7 +301,7 @@ void RestartToApply() {
     brls::Application::quit();
 }
 
-void ApplyPendingAtExit() {
+bool ApplyPendingAtExit() {
     const Pending pending = ReadPending();
     const std::string exe = ExecutablePath();
     bool applied = false;
@@ -337,8 +337,10 @@ void ApplyPendingAtExit() {
     if (g_restartRequested && !exe.empty() && envHasNextLoad()) {
         envSetNextLoad(exe.c_str(), exe.c_str());
         diag::Step("reabrindo o MIL Hub");
+        return true;
     }
 #endif
+    return g_restartRequested;  // pelo atalho, o carregador reabre o app sozinho
 }
 
 }  // namespace hub::updater

@@ -174,6 +174,11 @@ brls::View* DetailsActivity::createContentView() {
             }
         } else if (current->section == mil::ContentSection::SaveGames) {
             // Sem save aplicado o botão fica oculto: a escolha é feita na lista de variantes.
+        } else if (mil::EntryHasVariants(*current)) {
+            // Um arquivo por versão do jogo: instala a que bate com o jogo; senão a lista decide.
+            if (const mil::CatalogVariant* variant = suggestedVariant()) {
+                DownloadManager::instance().enqueueInstall(*current, variant);
+            }
         } else {
             DownloadManager::instance().enqueueInstall(*current);
         }
@@ -279,6 +284,8 @@ brls::View* DetailsActivity::createContentView() {
         addCheatBuilds(left, *entry);
     } else if (entry->section == mil::ContentSection::SaveGames) {
         addSaveVariants(left, *entry);
+    } else if (mil::EntryHasVariants(*entry)) {
+        addPackageVariants(left, *entry);
     }
 
     const std::string summary = Coalesce(entry->summaryPtBr, entry->summary);
@@ -322,6 +329,7 @@ void DetailsActivity::refreshAction() {
     float fraction = 0;
     if (active) {
         actionButton_->setVisibility(brls::Visibility::VISIBLE);
+        statusLabel_->setMarginLeft(18);
         actionButton_->setText(item.state == DownloadState::Installing ? (item.uninstall ? "Removendo..." : "Instalando...")
                                                                        : "Cancelar");
         actionButton_->setPrimary(false);
@@ -349,6 +357,12 @@ void DetailsActivity::refreshAction() {
             showButton = installed;
             idleText = installed ? "Save aplicado. O backup do seu save original está guardado."
                                  : "Escolha uma variante na lista abaixo. Seu save atual vai para backup antes.";
+        } else if (mil::EntryHasVariants(*entry) && !installed) {
+            const mil::CatalogVariant* suggested = suggestedVariant();
+            actionButton_->setText("Instalar");
+            showButton = suggested != nullptr;
+            idleText = suggested ? "Será instalada a versão " + mil::VariantDisplayLabel(*suggested) + ", igual à do seu jogo."
+                                 : "Escolha a versão do seu jogo na lista abaixo.";
         } else {
             actionButton_->setText(installed ? "Remover" : "Instalar");
         }
@@ -357,6 +371,7 @@ void DetailsActivity::refreshAction() {
             brls::Application::giveFocus(getContentView());  // não esconder o botão com o foco nele
         }
         actionButton_->setVisibility(showButton ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+        statusLabel_->setMarginLeft(showButton ? 18 : 0);
         if (hasItem && item.state == DownloadState::Failed) {
             statusLabel_->setText("Falhou: " + item.message);
         } else if (hasItem && item.state == DownloadState::Cancelled) {
@@ -386,6 +401,62 @@ const mil::CheatBuildRecord* DetailsActivity::suggestedCheatBuild() const {
         return nullptr;  // build do jogo conhecido e sem trapaças para ele: escolha manual
     }
     return cheat->builds.size() == 1 ? &cheat->builds.front() : nullptr;
+}
+
+const mil::CatalogVariant* DetailsActivity::suggestedVariant() const {
+    const mil::CatalogEntry* entry = FindEntry(entryId_);
+    if (!entry) {
+        return nullptr;
+    }
+    const auto compatible = mil::FindCompatibleVariants(*entry, CatalogStore::instance().installedTitleFor(*entry));
+    if (compatible.size() == 1) {
+        return compatible.front();
+    }
+    const auto all = mil::CollectAllVariants(*entry);
+    return all.size() == 1 ? all.front() : nullptr;
+}
+
+void DetailsActivity::addPackageVariants(brls::Box* container, const mil::CatalogEntry& entry) {
+    auto* title = MakeLabel("Versões do pacote", 22, palette::text());
+    title->setMarginTop(30);
+    title->setMarginBottom(4);
+    container->addView(title);
+    auto* hint = MakeLabel("Cada versão do jogo tem o seu arquivo; instale a mesma versão do jogo no console.", 15,
+                           palette::muted(), true);
+    hint->setWidth(760);
+    hint->setMarginBottom(12);
+    container->addView(hint);
+    const auto compatible = mil::FindCompatibleVariants(entry, CatalogStore::instance().installedTitleFor(entry));
+    const std::string id = entry.id;
+    for (const mil::CatalogVariant* variant : mil::CollectAllVariants(entry)) {
+        const bool mine = std::find(compatible.begin(), compatible.end(), variant) != compatible.end();
+        std::vector<std::string> parts;
+        const std::string rule = mil::CompatibilityRuleLabel(variant->compatibility);
+        if (!rule.empty()) {
+            parts.push_back("jogo " + rule);
+        }
+        if (variant->size > 0) {
+            parts.push_back(FormatBytes(variant->size));
+        }
+        const std::string variantId = variant->id;
+        container->addView(OptionRow("Versão " + mil::VariantDisplayLabel(*variant), Join(parts, "  •  "), mine,
+                                     [id, variantId]() {
+                                         const mil::CatalogEntry* current = FindEntry(id);
+                                         if (!current) {
+                                             return;
+                                         }
+                                         if (CatalogStore::instance().isInstalled(*current)) {
+                                             auto* dialog = new brls::Dialog(
+                                                 "Este pacote já está instalado. Remova-o antes de instalar outra versão.");
+                                             dialog->addButton("OK", []() {});
+                                             dialog->open();
+                                             return;
+                                         }
+                                         if (const mil::CatalogVariant* v = mil::FindVariantById(*current, variantId)) {
+                                             DownloadManager::instance().enqueueInstall(*current, v);
+                                         }
+                                     }));
+    }
 }
 
 void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEntry& entry) {
