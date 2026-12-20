@@ -1,0 +1,3 @@
+[submodule "hub/lib/borealis"]
+	path = hub/lib/borealis
+	url = https://github.com/xfangfang/borealis.git

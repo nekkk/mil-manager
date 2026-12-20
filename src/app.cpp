@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <atomic>
 #include <mutex>
 #include <sstream>
 #include <sys/stat.h>
@@ -15,8 +16,18 @@
 
 #include <switch.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
+
+// mbedtls 3 removeu os sufixos _ret (devkitPro usa 2.x; o simulador pode usar 3.x).
+#if MBEDTLS_VERSION_MAJOR >= 3
+#define mbedtls_sha256_starts_ret mbedtls_sha256_starts
+#define mbedtls_sha256_update_ret mbedtls_sha256_update
+#define mbedtls_sha256_finish_ret mbedtls_sha256_finish
+#endif
 
 #include "mil/catalog.hpp"
+#include "mil/compatibility.hpp"
+#include "mil/delivery_urls.hpp"
 #include "mil/cheats.hpp"
 #include "mil/config.hpp"
 #include "mil/graphics.hpp"
@@ -299,16 +310,6 @@ bool IsUsableThumbnailCacheFile(const std::string& path) {
     return false;
 }
 
-bool ContainsString(const std::vector<std::string>& values, const std::string& needle) {
-    return std::find(values.begin(), values.end(), needle) != values.end();
-}
-
-void AppendUniqueString(std::vector<std::string>& values, const std::string& value) {
-    if (!ContainsString(values, value)) {
-        values.push_back(value);
-    }
-}
-
 enum class TouchTargetKind {
     None,
     Section,
@@ -414,6 +415,12 @@ struct AppState {
     std::string progressTitle;
     std::string progressDetail;
     int progressPercent = 0;
+    // Protege os campos progress* quando uma instalação roda em segundo plano.
+    mutable std::mutex progressMutex;
+    std::thread::id uiThreadId;
+    bool backgroundTaskRunning = false;
+    bool backgroundCancelRequested = false;
+    PadState* pad = nullptr;
     std::unordered_map<std::string, std::string> languageStrings;
     bool languageStringsLoaded = false;
     std::vector<const CatalogEntry*> visibleEntriesCache;
@@ -507,8 +514,6 @@ const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std
 const CheatBuildRecord* FindCheatBuildRecord(const CheatTitleRecord& title, const std::string& buildId);
 const SaveTitleRecord* FindSaveTitleRecord(const SavesIndex& index, const std::string& titleId);
 bool IsRyujinxGuestEnvironment();
-std::string ResolveThumbPackUrl(const CatalogIndex& catalog, const std::string& catalogSource);
-std::string ResolveCheatsPackUrl(const CheatsIndex& index, const std::string& cheatsIndexSource);
 std::string ResolveCatalogEntryDownloadUrl(const AppState& state, const CatalogEntry& entry);
 std::string ResolveCatalogVariantDownloadUrl(const AppState& state, const CatalogVariant& variant);
 std::string ResolveCheatBuildDownloadUrl(const AppState& state, const CheatBuildRecord& build);
@@ -525,18 +530,62 @@ void PumpUi(AppState& state) {
 }
 
 void SetProgress(AppState& state, const std::string& title, const std::string& detail, int percent) {
-    state.progressVisible = true;
-    state.progressTitle = title;
-    state.progressDetail = detail;
-    state.progressPercent = std::max(0, std::min(100, percent));
-    PumpUi(state);
+    {
+        const std::lock_guard<std::mutex> lock(state.progressMutex);
+        state.progressVisible = true;
+        state.progressTitle = title;
+        state.progressDetail = detail;
+        state.progressPercent = std::max(0, std::min(100, percent));
+    }
+    // Fora da thread da interface só atualiza os dados; quem desenha é RunInBackground.
+    if (std::this_thread::get_id() == state.uiThreadId) {
+        PumpUi(state);
+    }
 }
 
 void ClearProgress(AppState& state) {
+    const std::lock_guard<std::mutex> lock(state.progressMutex);
     state.progressVisible = false;
     state.progressTitle.clear();
     state.progressDetail.clear();
     state.progressPercent = 0;
+}
+
+// Executa uma operação demorada (download + extração) numa thread separada e
+// continua desenhando a interface enquanto ela roda. Antes, a tela só era
+// atualizada quando chegavam bytes e ficava parada durante a extração.
+// B (ou um pedido de saída do sistema) cancela o download em andamento; a
+// extração, quando já começou, termina normalmente para não deixar arquivos pela metade.
+template <typename Task>
+bool RunInBackground(AppState& state, Task&& task) {
+    std::atomic<bool> done{false};
+    std::atomic<bool> cancel{false};
+    bool result = false;
+    state.backgroundTaskRunning = true;
+    state.backgroundCancelRequested = false;
+    std::thread worker([&]() {
+        HttpCancelScope cancelScope(&cancel);
+        result = task();
+        done.store(true, std::memory_order_release);
+    });
+    while (!done.load(std::memory_order_acquire)) {
+        const bool keepRunning = appletMainLoop();
+        bool cancelPressed = false;
+        if (state.pad != nullptr) {
+            padUpdate(state.pad);
+            cancelPressed = (padGetButtonsDown(state.pad) & HidNpadButton_B) != 0;
+        }
+        if ((!keepRunning || cancelPressed) && !cancel.load()) {
+            cancel.store(true);
+            state.backgroundCancelRequested = true;
+        }
+        PumpUi(state);
+        svcSleepThread(33'000'000);  // ~30 quadros por segundo
+    }
+    worker.join();
+    state.backgroundTaskRunning = false;
+    state.backgroundCancelRequested = false;
+    return result;
 }
 
 struct UiDownloadProgressContext {
@@ -1338,15 +1387,6 @@ void PopulateDetectedCheatBuildIds(AppState& state, bool allowNetworkFallback) {
     }
 }
 
-bool EntryHasVariants(const CatalogEntry& entry);
-std::vector<const CatalogVariant*> CollectAllVariants(const CatalogEntry& entry);
-std::vector<const CatalogVariant*> FindCompatibleVariants(const CatalogEntry& entry, const InstalledTitle* installedTitle);
-bool EntryMatchesInstalledVersion(const CatalogEntry& entry, const InstalledTitle* installedTitle);
-bool EntryHasAnyCompatibilityInformation(const CatalogEntry& entry);
-std::string VariantDisplayLabel(const CatalogVariant& variant);
-std::string VariantListSummary(const CatalogEntry& entry);
-const CatalogVariant* FindVariantById(const CatalogEntry& entry, const std::string& variantId);
-CatalogEntry ResolveEntryForVariant(const CatalogEntry& entry, const CatalogVariant* variant);
 
 bool ShouldShowProofCover(const CatalogEntry& entry) {
     const std::string normalizedTitleId = ToLowerAscii(entry.titleId);
@@ -1752,19 +1792,26 @@ void ThumbnailWorkerMain(AppState* state) {
         }
 
         EnsureDirectory(kThumbnailCacheDir);
+        // Baixa para um arquivo temporário e só renomeia no fim: a thread da
+        // interface nunca lê (nem guarda em cache) uma miniatura pela metade.
+        const std::string partialPath = cachePath + ".part";
         std::size_t downloadedBytes = 0;
         std::string error;
         bool downloaded =
-            HttpDownloadToFileWithOptions(url, cachePath, options, &downloadedBytes, error) && downloadedBytes > 0;
+            HttpDownloadToFileWithOptions(url, partialPath, options, &downloadedBytes, error) && downloadedBytes > 0;
         if (!downloaded && !fallbackUrl.empty() && fallbackUrl != url) {
-            remove(cachePath.c_str());
+            remove(partialPath.c_str());
             downloadedBytes = 0;
             error.clear();
             downloaded =
-                HttpDownloadToFileWithOptions(fallbackUrl, cachePath, options, &downloadedBytes, error) && downloadedBytes > 0;
+                HttpDownloadToFileWithOptions(fallbackUrl, partialPath, options, &downloadedBytes, error) && downloadedBytes > 0;
+        }
+        if (downloaded) {
+            remove(cachePath.c_str());
+            downloaded = rename(partialPath.c_str(), cachePath.c_str()) == 0;
         }
         if (!downloaded) {
-            remove(cachePath.c_str());
+            remove(partialPath.c_str());
             NoteThumbnailFailure(*state, entryId);
             const std::lock_guard<std::mutex> lock(state->thumbnailMutex);
             state->thumbnailWorkerBusy = false;
@@ -2004,157 +2051,6 @@ bool SameTouchTarget(const TouchTarget& left, const TouchTarget& right) {
     return left.kind == right.kind && left.index == right.index;
 }
 
-std::string DeriveCheatsIndexLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalCheatsIndexPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kCheatsIndexCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "cheats-index.json";
-    }
-    return {};
-}
-
-std::string DeriveCheatsSummaryLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalCheatsSummaryPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kCheatsSummaryCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "cheats-summary.json";
-    }
-    return {};
-}
-
-std::string DeriveCheatsPackLocation(const std::string& cheatsIndexSource) {
-    if (cheatsIndexSource.empty()) {
-        return {};
-    }
-    if (cheatsIndexSource == kSwitchLocalCheatsIndexPath || cheatsIndexSource == kCheatsIndexCachePath) {
-        return {};
-    }
-    if ((cheatsIndexSource.rfind("http://", 0) == 0 || cheatsIndexSource.rfind("https://", 0) == 0) &&
-        cheatsIndexSource.size() >= 17 &&
-        cheatsIndexSource.substr(cheatsIndexSource.size() - 17) == "cheats-index.json") {
-        return cheatsIndexSource.substr(0, cheatsIndexSource.size() - 17) + "cheats-pack.zip";
-    }
-    return {};
-}
-
-std::string DeriveSavesIndexLocation(const std::string& catalogSource) {
-    if (catalogSource.empty()) {
-        return {};
-    }
-    if (catalogSource == kSwitchLocalIndexPath) {
-        return kSwitchLocalSavesIndexPath;
-    }
-    if (catalogSource == kCatalogCachePath) {
-        return kSavesIndexCachePath;
-    }
-    if ((catalogSource.rfind("http://", 0) == 0 || catalogSource.rfind("https://", 0) == 0) &&
-        catalogSource.size() >= 10 &&
-        catalogSource.substr(catalogSource.size() - 10) == "index.json") {
-        return catalogSource.substr(0, catalogSource.size() - 10) + "saves-index.json";
-    }
-    return {};
-}
-
-std::string BaseUrlForDocumentLocation(const std::string& source) {
-    if (source.rfind("http://", 0) != 0 && source.rfind("https://", 0) != 0) {
-        return {};
-    }
-    const std::size_t slash = source.find_last_of('/');
-    if (slash == std::string::npos) {
-        return {};
-    }
-    return source.substr(0, slash + 1);
-}
-
-std::string JoinBaseUrlAndRelativePath(const std::string& baseUrl, const std::string& relativePath) {
-    if (baseUrl.empty() || relativePath.empty()) {
-        return {};
-    }
-    if (relativePath.rfind("http://", 0) == 0 || relativePath.rfind("https://", 0) == 0) {
-        return relativePath;
-    }
-    if (baseUrl.back() == '/') {
-        return baseUrl + relativePath;
-    }
-    return baseUrl + "/" + relativePath;
-}
-
-std::string DecodeObfuscatedDownloadUrl(const std::string& explicitUrl) {
-    static constexpr const char* kPrefix = "obf:v1:";
-    static constexpr const char* kMask = "mil-manager-package-url-mask-v1";
-    if (explicitUrl.rfind(kPrefix, 0) != 0) {
-        return explicitUrl;
-    }
-
-    std::string decoded;
-    if (!Base64UrlDecode(explicitUrl.substr(std::char_traits<char>::length(kPrefix)), decoded) || decoded.empty()) {
-        return {};
-    }
-
-    const std::size_t maskLength = std::char_traits<char>::length(kMask);
-    for (std::size_t index = 0; index < decoded.size(); ++index) {
-        decoded[index] = static_cast<char>(static_cast<unsigned char>(decoded[index]) ^
-                                           static_cast<unsigned char>(kMask[index % maskLength]));
-    }
-
-    if (decoded.rfind("http://", 0) == 0 || decoded.rfind("https://", 0) == 0) {
-        return decoded;
-    }
-    return {};
-}
-
-std::string ResolveDeliveryUrl(const std::string& relativePath,
-                               const std::string& explicitUrl,
-                               const std::string& deliveryBaseUrl,
-                               const std::string& sourceDocument) {
-    if (!explicitUrl.empty()) {
-        return DecodeObfuscatedDownloadUrl(explicitUrl);
-    }
-    if (!relativePath.empty()) {
-        if (const std::string fromDeliveryBase = JoinBaseUrlAndRelativePath(deliveryBaseUrl, relativePath);
-            !fromDeliveryBase.empty()) {
-            return fromDeliveryBase;
-        }
-        if (const std::string fromSource = JoinBaseUrlAndRelativePath(BaseUrlForDocumentLocation(sourceDocument), relativePath);
-            !fromSource.empty()) {
-            return fromSource;
-        }
-    }
-    return {};
-}
-
-std::string ResolveThumbPackUrl(const CatalogIndex& catalog, const std::string& catalogSource) {
-    return ResolveDeliveryUrl(catalog.thumbPackRelativePath,
-                              catalog.thumbPackUrl,
-                              catalog.deliveryBaseUrl,
-                              catalogSource);
-}
-
-std::string ResolveCheatsPackUrl(const CheatsIndex& index, const std::string& cheatsIndexSource) {
-    return ResolveDeliveryUrl(index.cheatsPackRelativePath,
-                              index.cheatsPackUrl,
-                              index.deliveryBaseUrl,
-                              cheatsIndexSource);
-}
-
 std::string ResolveCatalogEntryDownloadUrl(const AppState& state, const CatalogEntry& entry) {
     return ResolveDeliveryUrl(entry.relativePath, entry.downloadUrl, state.catalog.deliveryBaseUrl, state.activeCatalogSource);
 }
@@ -2173,37 +2069,6 @@ std::string ResolveCheatEntryDownloadUrl(const AppState& state, const CheatEntry
 
 std::string ResolveSaveVariantDownloadUrl(const AppState& state, const SaveVariantRecord& variant) {
     return ResolveDeliveryUrl(variant.relativePath, variant.downloadUrl, state.savesIndex.deliveryBaseUrl, state.activeSavesSource);
-}
-
-std::string DeriveThumbManifestLocation(const CatalogIndex& catalog) {
-    if (!catalog.thumbPackUrl.empty()) {
-        const std::string suffix = "thumbs-pack.zip";
-        if (catalog.thumbPackUrl.size() >= suffix.size() &&
-            catalog.thumbPackUrl.substr(catalog.thumbPackUrl.size() - suffix.size()) == suffix) {
-            return catalog.thumbPackUrl.substr(0, catalog.thumbPackUrl.size() - suffix.size()) + "thumbs-manifest.json";
-        }
-    }
-    return {};
-}
-
-std::string DeriveCheatsManifestLocation(const CheatsIndex& index) {
-    if (!index.cheatsPackUrl.empty()) {
-        const std::string suffix = "cheats-pack.zip";
-        if (index.cheatsPackUrl.size() >= suffix.size() &&
-            index.cheatsPackUrl.substr(index.cheatsPackUrl.size() - suffix.size()) == suffix) {
-            return index.cheatsPackUrl.substr(0, index.cheatsPackUrl.size() - suffix.size()) + "cheats-manifest.json";
-        }
-    }
-    return {};
-}
-
-void ApplyCheatPackDefaults(CheatsIndex& index, const std::string& cheatsIndexSource) {
-    if (index.cheatsPackRevision.empty()) {
-        index.cheatsPackRevision = !index.catalogRevision.empty() ? index.catalogRevision : index.generatedAt;
-    }
-    if (index.cheatsPackUrl.empty()) {
-        index.cheatsPackUrl = DeriveCheatsPackLocation(cheatsIndexSource);
-    }
 }
 
 bool LoadCheatsIndex(AppState& state,
@@ -2868,7 +2733,7 @@ std::string LocalizedEntrySummary(const AppState& state, const CatalogEntry& ent
 std::string LocalizeContentTypeLabel(const AppState& state, const std::string& rawType) {
     const std::string type = ToLowerAscii(rawType);
     if (type == "translation") {
-        return UiString(state, "ui.content.translation", u8"Tradu??o", "Translation");
+        return UiString(state, "ui.content.translation", u8"Tradução", "Translation");
     }
     if (type == "dub") {
         return UiString(state, "ui.content.dubbing", "Dublagem", "Dubbing");
@@ -2877,7 +2742,7 @@ std::string LocalizeContentTypeLabel(const AppState& state, const std::string& r
         return UiString(state, "ui.content.mod", "Mod", "Mod");
     }
     if (type == "cheat") {
-        return UiString(state, "ui.content.cheat", u8"Trapa?a", "Cheat");
+        return UiString(state, "ui.content.cheat", u8"Trapaça", "Cheat");
     }
     return rawType;
 }
@@ -2897,13 +2762,13 @@ std::vector<std::string> EntryContentTypeLabels(const AppState& state, const Cat
     if (labels.empty()) {
         switch (entry.section) {
             case ContentSection::Translations:
-                appendUnique(UiString(state, "ui.content.translation", u8"Tradu??o", "Translation"));
+                appendUnique(UiString(state, "ui.content.translation", u8"Tradução", "Translation"));
                 break;
             case ContentSection::ModsTools:
                 appendUnique(UiString(state, "ui.content.mod", "Mod", "Mod"));
                 break;
             case ContentSection::Cheats:
-                appendUnique(UiString(state, "ui.content.cheat", u8"Trapa?a", "Cheat"));
+                appendUnique(UiString(state, "ui.content.cheat", u8"Trapaça", "Cheat"));
                 break;
             case ContentSection::SaveGames:
                 appendUnique(UiString(state, "ui.content.save", "Save", "Save"));
@@ -2914,17 +2779,6 @@ std::vector<std::string> EntryContentTypeLabels(const AppState& state, const Cat
     }
 
     return labels;
-}
-
-std::string JoinLabels(const std::vector<std::string>& labels, const std::string& separator) {
-    std::string result;
-    for (std::size_t index = 0; index < labels.size(); ++index) {
-        if (index > 0) {
-            result += separator;
-        }
-        result += labels[index];
-    }
-    return result;
 }
 
 const CheatTitleRecord* FindCheatTitleRecord(const CheatsIndex& index, const std::string& titleId);
@@ -2956,145 +2810,6 @@ std::string EntryVersionStatusLabel(const AppState& state, const CatalogEntry& e
 
 bool SectionRequiresInstallConfirmation(ContentSection section) {
     return section == ContentSection::Translations || section == ContentSection::ModsTools || section == ContentSection::Cheats;
-}
-
-bool EntryHasCompatibilityRules(const CatalogEntry& entry) {
-    return !entry.compatibility.minGameVersion.empty() || !entry.compatibility.maxGameVersion.empty() ||
-           !entry.compatibility.exactGameVersions.empty();
-}
-
-bool CompatibilityRuleHasConstraints(const CompatibilityRule& rule) {
-    return !rule.minGameVersion.empty() || !rule.maxGameVersion.empty() || !rule.exactGameVersions.empty();
-}
-
-bool EntryHasVariants(const CatalogEntry& entry) {
-    return !entry.variants.empty();
-}
-
-std::string CompatibilityRuleLabel(const CompatibilityRule& rule) {
-    if (!rule.exactGameVersions.empty()) {
-        return JoinLabels(rule.exactGameVersions, ", ");
-    }
-    if (!rule.minGameVersion.empty() && !rule.maxGameVersion.empty()) {
-        return rule.minGameVersion + " - " + rule.maxGameVersion;
-    }
-    if (!rule.minGameVersion.empty()) {
-        return std::string(">= ") + rule.minGameVersion;
-    }
-    if (!rule.maxGameVersion.empty()) {
-        return std::string("<= ") + rule.maxGameVersion;
-    }
-    return {};
-}
-
-std::string VariantDisplayLabel(const CatalogVariant& variant) {
-    if (!variant.label.empty()) {
-        return variant.label;
-    }
-    const std::string compatibilityLabel = CompatibilityRuleLabel(variant.compatibility);
-    if (!compatibilityLabel.empty()) {
-        return compatibilityLabel;
-    }
-    if (!variant.packageVersion.empty()) {
-        return variant.packageVersion;
-    }
-    return variant.id;
-}
-
-const CatalogVariant* FindVariantById(const CatalogEntry& entry, const std::string& variantId) {
-    for (const auto& variant : entry.variants) {
-        if (variant.id == variantId) {
-            return &variant;
-        }
-    }
-    return nullptr;
-}
-
-std::vector<const CatalogVariant*> CollectAllVariants(const CatalogEntry& entry) {
-    std::vector<const CatalogVariant*> variants;
-    for (const auto& variant : entry.variants) {
-        variants.push_back(&variant);
-    }
-    return variants;
-}
-
-std::vector<const CatalogVariant*> FindCompatibleVariants(const CatalogEntry& entry, const InstalledTitle* installedTitle) {
-    std::vector<const CatalogVariant*> variants;
-    if (!installedTitle || installedTitle->displayVersion.empty()) {
-        return variants;
-    }
-    for (const auto& variant : entry.variants) {
-        if (MatchesCompatibility(variant.compatibility, installedTitle->displayVersion)) {
-            variants.push_back(&variant);
-        }
-    }
-    return variants;
-}
-
-bool EntryMatchesInstalledVersion(const CatalogEntry& entry, const InstalledTitle* installedTitle) {
-    if (installedTitle == nullptr || installedTitle->displayVersion.empty()) {
-        return false;
-    }
-    if (EntryHasVariants(entry)) {
-        return !FindCompatibleVariants(entry, installedTitle).empty();
-    }
-    return MatchesCompatibility(entry.compatibility, installedTitle->displayVersion);
-}
-
-bool EntryHasAnyCompatibilityInformation(const CatalogEntry& entry) {
-    if (EntryHasCompatibilityRules(entry)) {
-        return true;
-    }
-    for (const auto& variant : entry.variants) {
-        if (CompatibilityRuleHasConstraints(variant.compatibility)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-CatalogEntry ResolveEntryForVariant(const CatalogEntry& entry, const CatalogVariant* variant) {
-    CatalogEntry resolved = entry;
-    if (variant == nullptr) {
-        return resolved;
-    }
-    if (!variant->installTarget.empty()) {
-        resolved.installTarget = variant->installTarget;
-    }
-    if (!variant->assetId.empty()) {
-        resolved.assetId = variant->assetId;
-    }
-    if (!variant->assetType.empty()) {
-        resolved.assetType = variant->assetType;
-    }
-    if (!variant->contentHash.empty()) {
-        resolved.contentHash = variant->contentHash;
-    }
-    if (!variant->relativePath.empty()) {
-        resolved.relativePath = variant->relativePath;
-    }
-    if (!variant->downloadUrl.empty()) {
-        resolved.downloadUrl = variant->downloadUrl;
-    }
-    if (variant->size > 0) {
-        resolved.size = variant->size;
-    }
-    if (!variant->packageVersion.empty()) {
-        resolved.packageVersion = variant->packageVersion;
-    }
-    if (!variant->contentRevision.empty()) {
-        resolved.contentRevision = variant->contentRevision;
-    }
-    resolved.compatibility = variant->compatibility;
-    return resolved;
-}
-
-std::string VariantListSummary(const CatalogEntry& entry) {
-    std::vector<std::string> labels;
-    for (const auto& variant : entry.variants) {
-        AppendUniqueString(labels, VariantDisplayLabel(variant));
-    }
-    return JoinLabels(labels, ", ");
 }
 
 const CatalogEntry* FindCatalogEntryById(const CatalogIndex& catalog, const std::string& entryId) {
@@ -3733,13 +3448,15 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
             return false;
         }
 
-        if (InstallSaveData(entry,
-                            resolvedSaveVariant,
-                            installedTitle,
-                            newReceipt,
-                            error,
-                            UpdateUiDownloadProgress,
-                            &downloadProgress)) {
+        if (RunInBackground(state, [&]() {
+            return InstallSaveData(entry,
+                                   resolvedSaveVariant,
+                                   installedTitle,
+                                   newReceipt,
+                                   error,
+                                   UpdateUiDownloadProgress,
+                                   &downloadProgress);
+        })) {
             SetProgress(state,
                         UiString(state, "ui.progress.installing_save", u8"Aplicando save", "Applying save"),
                         UiString(state,
@@ -3754,7 +3471,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
             return true;
         }
 
-        state.statusLine = std::string(UseEnglish(state) ? "Save installation failed: " : "Falha na instalacao do save: ") + error;
+        state.statusLine = error == kHttpCancelledError
+                               ? UiText(state, u8"Instalação do save cancelada.", "Save installation cancelled.")
+                               : std::string(UseEnglish(state) ? "Save installation failed: " : "Falha na instalação do save: ") + error;
         ClearProgress(state);
         return false;
     }
@@ -3780,7 +3499,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
         65};
 
     std::string error;
-    if (InstallPackage(resolvedEntry, installedTitle, newReceipt, error, UpdateUiDownloadProgress, &downloadProgress)) {
+    if (RunInBackground(state, [&]() {
+            return InstallPackage(resolvedEntry, installedTitle, newReceipt, error, UpdateUiDownloadProgress, &downloadProgress);
+        })) {
         SetProgress(state,
                     UiText(state, u8"Instalando pacote", "Installing package"),
                     UiText(state, u8"Extraindo pacote...", "Extracting package..."),
@@ -3796,7 +3517,9 @@ bool InstallResolvedEntry(AppState& state, const CatalogEntry& entry, const Cata
         return true;
     }
 
-    state.statusLine = std::string(UseEnglish(state) ? "Installation failed: " : "Falha na instalação: ") + error;
+    state.statusLine = error == kHttpCancelledError
+                           ? UiText(state, u8"Instalação cancelada.", "Installation cancelled.")
+                           : std::string(UseEnglish(state) ? "Installation failed: " : "Falha na instalação: ") + error;
     ClearProgress(state);
     return false;
 }
@@ -3850,14 +3573,16 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
     }
 
     if (!installed && !downloadUrl.empty()) {
-        installed = InstallCheatText(entry,
-                                     build.buildId,
-                                     downloadUrl,
-                                     installedTitle,
-                                     newReceipt,
-                                     error,
-                                     UpdateUiDownloadProgress,
-                                     &downloadProgress);
+        installed = RunInBackground(state, [&]() {
+            return InstallCheatText(entry,
+                                    build.buildId,
+                                    downloadUrl,
+                                    installedTitle,
+                                    newReceipt,
+                                    error,
+                                    UpdateUiDownloadProgress,
+                                    &downloadProgress);
+        });
     }
 
     if (installed) {
@@ -3876,7 +3601,9 @@ bool InstallCheatBuild(AppState& state, const CatalogEntry& entry, const CheatBu
         return true;
     }
 
-    state.statusLine = std::string(UseEnglish(state) ? "Cheat installation failed: " : u8"Falha na instalação da trapaça: ") + error;
+    state.statusLine = error == kHttpCancelledError
+                           ? UiText(state, u8"Instalação da trapaça cancelada.", "Cheat installation cancelled.")
+                           : std::string(UseEnglish(state) ? "Cheat installation failed: " : u8"Falha na instalação da trapaça: ") + error;
     ClearProgress(state);
     return false;
 }
@@ -4244,19 +3971,19 @@ std::string LocalizePlatformNote(const AppState& state, const std::string& note)
     }
 
     if (note == "Biblioteca do emulador não fica visível ao homebrew. Sincronize os títulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.") {
-        return UiText(state, u8"Biblioteca do emulador n?o fica vis?vel ao homebrew. Sincronize os t?tulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.", "The emulator library is not visible to homebrew. Sync titles to sdmc:/switch/mil_manager/cache/installed-titles-cache.json.");
+        return UiText(state, u8"Biblioteca do emulador não fica visível ao homebrew. Sincronize os títulos para sdmc:/switch/mil_manager/cache/installed-titles-cache.json.", "The emulator library is not visible to homebrew. Sync titles to sdmc:/switch/mil_manager/cache/installed-titles-cache.json.");
     }
     if (note == "Arquivo installed-titles-cache.json inválido.") {
-        return UiText(state, u8"Arquivo installed-titles-cache.json inv?lido.", "Invalid installed-titles-cache.json file.");
+        return UiText(state, u8"Arquivo installed-titles-cache.json inválido.", "Invalid installed-titles-cache.json file.");
     }
     if (note == "Arquivo installed-titles-cache.json sem array titles.") {
         return UiText(state, u8"Arquivo installed-titles-cache.json sem array titles.", "installed-titles-cache.json does not contain a titles array.");
     }
     if (note == "Títulos importados de installed-titles-cache.json.") {
-        return UiText(state, u8"T?tulos importados de installed-titles-cache.json.", "Titles imported from installed-titles-cache.json.");
+        return UiText(state, u8"Títulos importados de installed-titles-cache.json.", "Titles imported from installed-titles-cache.json.");
     }
     if (note == "nsInitialize falhou. Serviço NS indisponível.") {
-        return UiText(state, u8"nsInitialize falhou. Servi?o NS indispon?vel.", "nsInitialize failed. NS service unavailable.");
+        return UiText(state, u8"nsInitialize falhou. Serviço NS indisponível.", "nsInitialize failed. NS service unavailable.");
     }
     if (note == "nsListApplicationRecord falhou no modo full.") {
         return UiText(state, u8"nsListApplicationRecord falhou no modo full.", "nsListApplicationRecord failed in full mode.");
@@ -4264,20 +3991,20 @@ std::string LocalizePlatformNote(const AppState& state, const std::string& note)
     if (note == u8"Títulos instalados carregados por varredura completa." ||
         note == "Títulos instalados carregados por scan completo." ||
         note == "Títulos instalados carregados por busca completa." ||
-        note == "TÃ­tulos instalados carregados por scan completo.") {
+        note == "Títulos instalados carregados por scan completo.") {
         return UiString(state,
                         "installed_titles_loaded_using_full_scan",
                         "",
                         "");
     }
     if (note == "Catálogo sem title IDs para sondagem local.") {
-        return UiText(state, u8"Cat?logo sem title IDs para sondagem local.", "Catalog has no title IDs for local probing.");
+        return UiText(state, u8"Catálogo sem title IDs para sondagem local.", "Catalog has no title IDs for local probing.");
     }
     if (note == "nsInitialize falhou. Emulador ou serviço NS indisponível.") {
-        return UiText(state, u8"nsInitialize falhou. Emulador ou servi?o NS indispon?vel.", "nsInitialize failed. Emulator or NS service unavailable.");
+        return UiText(state, u8"nsInitialize falhou. Emulador ou serviço NS indisponível.", "nsInitialize failed. Emulator or NS service unavailable.");
     }
     if (note == "Títulos detectados por sondagem do catálogo.") {
-        return UiText(state, u8"T?tulos detectados por sondagem do cat?logo.", "Titles detected by catalog probing.");
+        return UiText(state, u8"Títulos detectados por sondagem do catálogo.", "Titles detected by catalog probing.");
     }
     if (note == u8"Console detectado. Leitura local sempre ativa; ignorando scan_mode=off.") {
         return UiString(state,
@@ -4296,7 +4023,7 @@ std::string SortModeLabel(const AppState& state, SortMode mode) {
             return UiString(state, "ui.sort.name", "Nome", "Name");
         case SortMode::Recommended:
         default:
-            return UiString(state, "ui.sort.recommended", u8"Relev?ncia", "Recommended");
+            return UiString(state, "ui.sort.recommended", u8"Relevância", "Recommended");
     }
 }
 
@@ -4311,27 +4038,30 @@ std::string GetCatalogSourceLabel(const AppState& state) {
     if (activeSource->empty()) {
         return UiString(state, "ui.source.none", "Nenhuma fonte ativa", "No active source");
     }
-    if (*activeSource == kSwitchLocalIndexPath || *activeSource == kSwitchLocalCheatsIndexPath ||
-        *activeSource == kSwitchLocalSavesIndexPath) {
-        return UiString(state, "ui.source.emulator_sync", u8"Cat?logo sincronizado do emulador", "Emulator synchronized catalog");
+    // Os caminhos "SwitchLocal" e os de cache são o mesmo arquivo; só no emulador
+    // ele vem da sincronização. No console é o cache do último download.
+    if (IsEmulatorEnvironment() &&
+        (*activeSource == kSwitchLocalIndexPath || *activeSource == kSwitchLocalCheatsIndexPath ||
+         *activeSource == kSwitchLocalSavesIndexPath)) {
+        return UiString(state, "ui.source.emulator_sync", u8"Catálogo sincronizado do emulador", "Emulator synchronized catalog");
     }
     if (*activeSource == kCatalogCachePath || *activeSource == kCheatsIndexCachePath || *activeSource == kSavesIndexCachePath) {
-        return UiString(state, "ui.source.cache", u8"Cache local do cat?logo", "Local catalog cache");
+        return UiString(state, "ui.source.cache", u8"Cache local do catálogo", "Local catalog cache");
     }
     if (activeSource->rfind("http://", 0) == 0 || activeSource->rfind("https://", 0) == 0) {
-        return UiString(state, "ui.source.online", u8"Cat?logo online", "Online catalog");
+        return UiString(state, "ui.source.online", u8"Catálogo online", "Online catalog");
     }
-    return UiString(state, "ui.source.local", u8"Cat?logo local", "Local catalog");
+    return UiString(state, "ui.source.local", u8"Catálogo local", "Local catalog");
 }
 
 std::string SectionLabelLocalized(const AppState& state, ContentSection section) {
     switch (section) {
         case ContentSection::Translations:
-            return UiString(state, "ui.section.translations", u8"Tradu??es & Dublagens", "Translations & Dubs");
+            return UiString(state, "ui.section.translations", u8"Traduções & Dublagens", "Translations & Dubs");
         case ContentSection::ModsTools:
             return UiString(state, "ui.section.mods", "Mods", "Mods");
         case ContentSection::Cheats:
-            return UiString(state, "ui.section.cheats", u8"Trapa?as", "Cheats");
+            return UiString(state, "ui.section.cheats", u8"Trapaças", "Cheats");
         case ContentSection::SaveGames:
             return UiString(state, "ui.section.saves", "Jogos Salvos", "Save Games");
         case ContentSection::About:
@@ -4378,11 +4108,11 @@ std::string MakeCompatibilitySummaryLocalized(const AppState& state, const Catal
 
     std::string message = UiString(state,
                                    "ui.warning.package_outside_supported_range_for_installed_game",
-                                   u8"Aten??o: pacote fora da faixa suportada para o jogo instalado (",
+                                   u8"Atenção: pacote fora da faixa suportada para o jogo instalado (",
                                    "Warning: package is outside the supported range for the installed game (") +
                           title->displayVersion + ").";
     if (!variantSummary.empty()) {
-        message += UiText(state, u8" Variantes dispon?veis: ", " Available variants: ") + variantSummary + ".";
+        message += UiText(state, u8" Variantes disponíveis: ", " Available variants: ") + variantSummary + ".";
     } else {
         if (!entry.compatibility.minGameVersion.empty()) {
             message += UiText(state, " Min: ", " Min: ") + entry.compatibility.minGameVersion + ".";
@@ -5001,7 +4731,7 @@ void DrawEmptyState(gfx::Canvas& canvas, const AppState& state, int x, int y, in
                          width - 44,
                          UiString(state,
                                   "ui.empty.default",
-                                  u8"Ainda n?o h? conte?do dispon?vel para esta se??o no cat?logo atual.",
+                                  u8"Ainda não há conteúdo disponível para esta seção no catálogo atual.",
                                   "There is no content available for this section in the current catalog."),
                          palette.mutedText,
                          1,
@@ -5018,7 +4748,7 @@ void DrawCheatsEmptyState(gfx::Canvas& canvas, const AppState& state, int x, int
                          width - 44,
                          UiString(state,
                                   "ui.empty.cheats",
-                                  u8"T?tulos n?o identificados. Utilize a Pesquisa para localizar a trapa?a desejada.",
+                                  u8"Títulos não identificados. Utilize a Pesquisa para localizar a trapaça desejada.",
                                   "Titles not identified. Use Search to find the desired cheats."),
                          palette.mutedText,
                          1,
@@ -5103,7 +4833,7 @@ void DrawSaveGamesEmptyState(gfx::Canvas& canvas, const AppState& state, int x, 
                          width - 44,
                          UiString(state,
                                   "ui.empty.saves",
-                                  u8"T?tulos n?o identificados. Utilize a Pesquisa para localizar o save desejado.",
+                                  u8"Títulos não identificados. Utilize a Pesquisa para localizar o save desejado.",
                                   "Titles not identified. Use Search to find the desired save."),
                          palette.mutedText,
                          1,
@@ -5758,8 +5488,31 @@ void DrawCheatBuildSelectionDialog(gfx::Canvas& canvas, const AppState& state) {
 }
 
 void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
-    if (!state.progressVisible) {
+    bool visible = false;
+    std::string progressTitle;
+    std::string progressDetail;
+    int progressPercent = 0;
+    {
+        const std::lock_guard<std::mutex> lock(state.progressMutex);
+        visible = state.progressVisible;
+        progressTitle = state.progressTitle;
+        progressDetail = state.progressDetail;
+        progressPercent = state.progressPercent;
+    }
+    if (!visible) {
         return;
+    }
+    if (state.backgroundTaskRunning) {
+        // Indicador de atividade: pontos animados mostram que o app não travou.
+        const auto ticks = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+        progressTitle += std::string(static_cast<std::size_t>((ticks / 400) % 4), '.');
+    }
+    std::string cancelHint;
+    if (state.backgroundTaskRunning) {
+        cancelHint = state.backgroundCancelRequested ? (UseEnglish(state) ? "Cancelling..." : "Cancelando...")
+                                                     : (UseEnglish(state) ? "(B) Cancel" : "(B) Cancelar");
     }
 
     const ThemePalette palette = GetThemePalette(state);
@@ -5771,17 +5524,25 @@ void DrawProgressOverlay(gfx::Canvas& canvas, const AppState& state) {
     const int barY = dialogY + 78;
     const int barWidth = dialogWidth - 36;
     const int barHeight = 16;
-    const int fillWidth = std::max(0, std::min(barWidth, (barWidth * state.progressPercent) / 100));
+    const int fillWidth = std::max(0, std::min(barWidth, (barWidth * progressPercent) / 100));
 
     DrawPanel(canvas, dialogX, dialogY, dialogWidth, dialogHeight, palette.detailsFill, palette.detailsBorder);
-    gfx::DrawText(canvas, dialogX + 18, dialogY + 16, state.progressTitle, palette.primaryText, 2);
-    gfx::DrawTextWrapped(canvas, dialogX + 18, dialogY + 48, dialogWidth - 36, state.progressDetail, palette.secondaryText, 1, 4);
+    gfx::DrawText(canvas, dialogX + 18, dialogY + 16, progressTitle, palette.primaryText, 2);
+    gfx::DrawTextWrapped(canvas, dialogX + 18, dialogY + 48, dialogWidth - 36, progressDetail, palette.secondaryText, 1, 4);
     gfx::FillRect(canvas, barX, barY, barWidth, barHeight, palette.buttonSecondaryFill);
     gfx::DrawRect(canvas, barX, barY, barWidth, barHeight, palette.buttonSecondaryBorder);
     if (fillWidth > 0) {
         gfx::FillRect(canvas, barX + 1, barY + 1, std::max(1, fillWidth - 2), barHeight - 2, palette.buttonPrimaryFill);
     }
-    const std::string percentText = std::to_string(state.progressPercent) + "%";
+    if (!cancelHint.empty()) {
+        gfx::DrawText(canvas,
+                      dialogX + dialogWidth - 18 - gfx::MeasureTextWidth(cancelHint, 1),
+                      dialogY + 22,
+                      cancelHint,
+                      palette.mutedText,
+                      1);
+    }
+    const std::string percentText = std::to_string(progressPercent) + "%";
     gfx::DrawText(canvas,
                   barX + barWidth - 8 - gfx::MeasureTextWidth(percentText, 1),
                   dialogY + 52,
@@ -5977,6 +5738,7 @@ void Render(AppState& state) {
 void ReloadLocalState(AppState& state) {
     std::string configNote;
     state.config = LoadAppConfig(configNote);
+    ConfigureHttpTls(state.config.verifyTls, kDefaultCaBundlePath);
     ReloadLanguageStrings(state);
     state.platformNote = configNote;
 
@@ -6283,6 +6045,8 @@ int RunApplication() {
     PlatformSession session;
     AppState state;
     state.activeSession = &session;
+    state.uiThreadId = std::this_thread::get_id();
+    state.pad = &pad;
 
     std::string platformInitNote;
     InitializePlatform(session, platformInitNote);

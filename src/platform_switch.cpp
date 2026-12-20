@@ -9,6 +9,7 @@
 #include <set>
 #include <vector>
 
+#include <memory>
 #include <switch.h>
 
 #include "mil/config.hpp"
@@ -21,8 +22,8 @@ namespace {
 
 constexpr u32 kFramebufferWidth = 1280;
 constexpr u32 kFramebufferHeight = 720;
-constexpr const char* kInstalledIconCacheDir = "sdmc:/switch/mil_manager/cache/installed-icons/";
-constexpr const char* kBuildIdCacheDir = "sdmc:/switch/mil_manager/cache/build-ids/";
+constexpr const char* kInstalledIconCacheDir = MIL_DATA_ROOT "/cache/installed-icons/";
+constexpr const char* kBuildIdCacheDir = MIL_DATA_ROOT "/cache/build-ids/";
 constexpr const char* kCheatVersionsDirectory =
     "https://raw.githubusercontent.com/HamletDuFromage/switch-cheats-db/master/versions/";
 
@@ -535,7 +536,10 @@ std::vector<InstalledTitle> LoadInstalledTitlesFromImportedManifest(std::string&
 }
 
 bool TryReadTitleMetadata(std::uint64_t applicationId, InstalledTitle& title) {
-    NsApplicationControlData controlData{};
+    // ~144 KB (NACP + ícone): no heap, nunca na pilha. Threads de trabalho têm
+    // pilha pequena e estouravam aqui (erro 2168-0002 no console).
+    auto controlDataStorage = std::make_unique<NsApplicationControlData>();
+    NsApplicationControlData& controlData = *controlDataStorage;
     u64 actualSize = 0;
     const Result controlResult = nsGetApplicationControlData(NsApplicationControlSource_Storage,
                                                              applicationId,
@@ -896,8 +900,8 @@ std::vector<InstalledTitle> LoadInstalledTitles(const AppConfig& config, const C
             return LoadInstalledTitlesFromImportedManifest(note);
         }
         note = environment == RuntimeEnvironment::Emulator
-                   ? "Emulador detectado. Servi??os NS do host n??o s??o confi??veis aqui; use lista sincronizada em installed-titles-cache.json."
-                   : "Ambiente n??o confirmado. Leitura local por NS foi bloqueada para evitar crash em emuladores.";
+                   ? "Emulador detectado. Serviços NS do host não são confiáveis aqui; use lista sincronizada em installed-titles-cache.json."
+                   : "Ambiente não confirmado. Leitura local por NS foi bloqueada para evitar crash em emuladores.";
         return {};
     }
 

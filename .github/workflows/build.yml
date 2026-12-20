@@ -1,0 +1,213 @@
+name: Build
+
+# Compila o NRO da branch de modernização (next) e de pull requests.
+# Não publica release nem toca no main: o artefato fica só na execução.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - next
+      - "feature/**"
+  pull_request:
+    branches:
+      - next
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install host libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libcurl4-openssl-dev libarchive-dev libmbedtls-dev
+
+      - name: Build and run host tests
+        run: |
+          cmake -S tests -B build-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host -j"$(nproc)"
+          ctest --test-dir build-host --output-on-failure
+
+      - name: Simulator smoke test (app real no PC, catálogo e pacote reais)
+        run: tests/sim/run-smoke.sh build-host/mil_sim sim-work
+
+      - name: Upload simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screens-${{ github.sha }}
+          path: |
+            sim-work/screens/*.png
+            sim-work/sim.log
+          if-no-files-found: warn
+
+  switch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Upload NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: mil_manager-${{ github.sha }}
+          path: |
+            build/mil_manager.nro
+            build/mil_manager.nacp
+          if-no-files-found: error
+
+  hub-switch:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - name: Checkout (com borealis)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Portlibs do borealis
+        run: dkp-pacman -S --needed --noconfirm switch-glfw switch-mesa switch-glm || true
+
+      - name: Verify embedded forwarder NSP SHA-256
+        run: |
+          NSP="hub/resources/forwarder/mil_hub_forwarder.nsp"
+          META="hub/resources/forwarder/forwarder.json"
+          test -f "$NSP" && test -f "$META"
+          ACTUAL_SHA=$(sha256sum "$NSP" | awk '{print tolower($1)}')
+          EXPECTED_SHA=$(sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]*\)".*/\1/p' "$META" | tr 'A-F' 'a-f')
+          ACTUAL_SIZE=$(wc -c < "$NSP" | tr -d '[:space:]')
+          EXPECTED_SIZE=$(sed -n 's/.*"size"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$META")
+          echo "forwarder NSP: sha256=$ACTUAL_SHA size=$ACTUAL_SIZE"
+          if [ -z "$EXPECTED_SHA" ] || [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "SHA-256 do NSP ($ACTUAL_SHA) difere do forwarder.json ($EXPECTED_SHA)."
+            exit 1
+          fi
+          if [ -z "$EXPECTED_SIZE" ] || [ "$ACTUAL_SIZE" != "$EXPECTED_SIZE" ]; then
+            echo "Tamanho do NSP ($ACTUAL_SIZE) difere do forwarder.json ($EXPECTED_SIZE)."
+            exit 1
+          fi
+
+      - name: Build MIL Hub (Switch)
+        run: |
+          cmake -S hub -B build-hub -DPLATFORM_SWITCH=ON -DCMAKE_BUILD_TYPE=Release \
+            -DMIL_HUB_BUILD=${{ github.run_number }} -DMIL_HUB_COMMIT=$(echo "$GITHUB_SHA" | cut -c1-7)
+          cmake --build build-hub --target mil_hub.nro -j"$(nproc)"
+
+      - name: Upload MIL Hub NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: mil_hub-${{ github.sha }}
+          path: build-hub/mil_hub.nro
+
+      - name: Guard against std::thread::detach (unsupported by libnx)
+        run: |
+          if grep -rnE "\.detach\(\)" hub/src src include | grep -v "View::detach\|->detach()"; then
+            echo "std::thread::detach() termina o app no Switch (libnx não implementa pthread_detach)."; exit 1
+          fi
+
+      - name: Guard against direct TPIDR_EL0 access (needs -mtp=soft)
+        run: |
+          if /opt/devkitpro/devkitA64/bin/aarch64-none-elf-objdump -d build-hub/mil_hub.elf | grep -q "mrs.*tpidr_el0"; then
+            echo "Código compilado sem -mtp=soft: thread_local quebra no console."; exit 1
+          fi
+
+      - name: Upload MIL Hub ELF (símbolos para analisar crashes)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mil_hub-elf-${{ github.sha }}
+          path: build-hub/mil_hub.elf
+          retention-days: 30
+          if-no-files-found: error
+
+  # Publica o build no release "hub-next" (pré-release: não vira o "latest" do
+  # repositório nem afeta o app 1.0). O MIL Hub lê o latest.json para se atualizar.
+  hub-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
+    needs: [host-tests, hub-switch, hub-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: hub-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mil_hub-${{ github.sha }}
+          path: out
+
+      - name: Gerar latest.json
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = open("out/mil_hub.nro", "rb").read()
+          notes = (os.environ.get("COMMIT_MESSAGE") or "").splitlines()[0][:200]
+          json.dump({
+              "channel": "next",
+              "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "version": "2.0.0",
+              "commit": os.environ["GITHUB_SHA"][:7],
+              "nroUrl": "https://github.com/${{ github.repository }}/releases/download/hub-next/mil_hub.nro",
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "size": len(data),
+              "notes": notes,
+          }, open("out/latest.json", "w"), ensure_ascii=False, indent=2)
+          print(open("out/latest.json").read())
+          PY
+
+      - name: Publicar no release hub-next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view hub-next >/dev/null 2>&1; then
+            gh release create hub-next --prerelease --target "$GITHUB_SHA" \
+              --title "MIL Hub (next)" --notes "Builds de teste do MIL Hub. O app se atualiza sozinho a partir daqui."
+          fi
+          # NRO primeiro, latest.json por último: quem ler o json já encontra o NRO novo.
+          gh release upload hub-next out/mil_hub.nro --clobber
+          gh release upload hub-next out/latest.json --clobber
+
+  hub-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (com borealis)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Dependências
+        run: |
+          git -C hub/lib/borealis submodule update --init --depth 1 library/lib/extern/glfw
+          sudo apt-get update -q
+          sudo apt-get install -y -q libcurl4-openssl-dev libarchive-dev libmbedtls-dev \
+            libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
+            libdbus-1-dev xvfb xdotool imagemagick x11-utils dbus libgl1-mesa-dri
+
+      - name: Build MIL Hub (PC)
+        run: |
+          cmake -S hub -B build-hub-pc -DPLATFORM_DESKTOP=ON -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF
+          cmake --build build-hub-pc -j"$(nproc)"
+
+      - name: Capturas de tela
+        run: hub/tools/screenshots.sh build-hub-pc hub-screens
+
+      - name: Upload capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-screens-${{ github.sha }}
+          path: hub-screens

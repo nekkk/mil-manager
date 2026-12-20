@@ -1,0 +1,781 @@
+{
+ "schemaVersion": "1.0",
+ "generatedAt": "2026-12-18T10:27:52Z",
+ "generator": "MILCheatsAggregator",
+ "catalogRevision": "2026.03.21.1",
+ "deliveryBaseUrl": "https://nekkk.github.io/mil-manager-delivery/",
+ "cheatsPackRevision": "2026.03.21.1",
+ "cheatsPackAssetId": "6af7dd66a917d4b655d9822d1a0fddad",
+ "cheatsPackAssetType": "cheat-pack",
+ "cheatsPackRelativePath": "delivery/packs/cheats/6a/6af7dd66a917d4b655d9822d1a0fddad.zip",
+ "cheatsPackSha256": "sha256:9ddbd25143f404e63384bc93eba6a6a53ad4b909a0b8ba31bbdd9dd6602cf5c3",
+ "cheatsPackSize": 8465635,
+ "watchedTitleIds": [],
+ "sources": {
+  "titledb": {
+   "enabled": true,
+   "priorityRank": 30,
+   "records": 3398
+  },
+  "gbatempMirror": {
+   "enabled": true,
+   "priorityRank": 20,
+   "records": 3186
+  },
+  "chansey": {
+   "enabled": true,
+   "priorityRank": 40,
+   "records": 926
+  },
+  "cheatSlips": {
+   "enabled": true,
+   "priorityRank": 10,
+   "records": 0
+  },
+  "ibnux": {
+   "enabled": true,
+   "priorityRank": 90,
+   "records": 3136
+  }
+ },
+ "titles": [
+  {
+   "titleId": "0100000000010000",
+   "name": "Super Mario Odyssey™",
+   "builds": [
+    {
+     "buildId": "3CA12DFAAF9C82DA",
+     "assetId": "c6a9eb7fe6ac944814a551ac6cd88bd7",
+     "assetType": "cheat-build",
+     "categories": [
+      "general"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:cb218af1c2293470e37cba7abad9db11aa851252262f5c2ad5a5bc589ef36785",
+     "cheatCount": 46,
+     "lineCount": 271,
+     "relativePath": "delivery/cheats/c6/a9/c6a9eb7fe6ac944814a551ac6cd88bd7.txt",
+     "size": 7249,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "0100000000010000-3ca12dfaaf9c82da-36c5065ef4f4",
+       "title": "General",
+       "assetId": "18d3b189e07100a657807a83a10cae1e",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:36c5065ef4f42dde9119bedd9252fd930e808672c2985699c5f4496bd8998ddf",
+       "cheatCount": 16,
+       "lineCount": 91,
+       "relativePath": "delivery/cheats/18/d3/18d3b189e07100a657807a83a10cae1e.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "0100000000010000-3ca12dfaaf9c82da-961ef71c290d",
+       "title": "General",
+       "assetId": "ac5642508d41c14845b8726e77d30c6a",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:961ef71c290dcbdec1448fbb2e12715c63703f23301d1682e349a1dc1dedcbc2",
+       "cheatCount": 15,
+       "lineCount": 90,
+       "relativePath": "delivery/cheats/ac/56/ac5642508d41c14845b8726e77d30c6a.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "0100000000010000-3ca12dfaaf9c82da-557f7a29243b",
+       "title": "General",
+       "assetId": "8f46d59c2e1d39e62ae86a167d02602f",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:557f7a29243b3b18e1bab982049befb6d2e00379c7bbec97954a074f2502eb0d",
+       "cheatCount": 15,
+       "lineCount": 90,
+       "relativePath": "delivery/cheats/8f/46/8f46d59c2e1d39e62ae86a167d02602f.txt",
+       "priorityRank": 90
+      }
+     ]
+    },
+    {
+     "buildId": "B424BE150A8E7D78",
+     "assetId": "d9dd76ebab0c1c4c7acd213496faba0c",
+     "assetType": "cheat-build",
+     "categories": [
+      "general",
+      "graphics"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "chansey",
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:79dba0892ade08202db1cbc0be656b45ce8f652cef9b659957601d2a0434ed94",
+     "cheatCount": 29,
+     "lineCount": 162,
+     "relativePath": "delivery/cheats/d9/dd/d9dd76ebab0c1c4c7acd213496faba0c.txt",
+     "size": 3714,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "0100000000010000-b424be150a8e7d78-d744f376e219",
+       "title": "General",
+       "assetId": "93a624ae00c9c8c02f90425258ebe42f",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:d744f376e219ce788b50de8729014d2bd28e64eba4d07a33e17eeb26cf8b3050",
+       "cheatCount": 8,
+       "lineCount": 49,
+       "relativePath": "delivery/cheats/93/a6/93a624ae00c9c8c02f90425258ebe42f.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "0100000000010000-b424be150a8e7d78-c80c6e69bd93",
+       "title": "General",
+       "assetId": "331feb7ef4fbd04405d9dbb6b78721cb",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:c80c6e69bd936a9065bba15360156c9d9ee0b08f5925786e0267dcf426a60720",
+       "cheatCount": 10,
+       "lineCount": 53,
+       "relativePath": "delivery/cheats/33/1f/331feb7ef4fbd04405d9dbb6b78721cb.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "0100000000010000-b424be150a8e7d78-146747995a71",
+       "title": "Graphics",
+       "assetId": "2bd072bf59293ea7c5a172c92d78640c",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "graphics"
+       ],
+       "contentHash": "sha256:146747995a71b40810ec84ecb7482b992b8fdbe17d672fbd139c401ba026c7f4",
+       "cheatCount": 1,
+       "lineCount": 7,
+       "relativePath": "delivery/cheats/2b/d0/2bd072bf59293ea7c5a172c92d78640c.txt",
+       "priorityRank": 40
+      },
+      {
+       "id": "0100000000010000-b424be150a8e7d78-0aaad5a26fbd",
+       "title": "General",
+       "assetId": "f81838e29872ba422dfb4a545e9b618d",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:0aaad5a26fbd1206935548f06b88665fe7fdff653b5690a01c6d0da1edf7cdd1",
+       "cheatCount": 10,
+       "lineCount": 53,
+       "relativePath": "delivery/cheats/f8/18/f81838e29872ba422dfb4a545e9b618d.txt",
+       "priorityRank": 90
+      }
+     ]
+    },
+    {
+     "buildId": "F5DCCDDB37E97724",
+     "assetId": "238b9055a174e21274c23a607f4a9207",
+     "assetType": "cheat-build",
+     "categories": [
+      "general"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:d69bc8007ae58a442471de105aa2dceb1bf6c10ad5442f8bfd7839891e4b0bee",
+     "cheatCount": 61,
+     "lineCount": 428,
+     "relativePath": "delivery/cheats/23/8b/238b9055a174e21274c23a607f4a9207.txt",
+     "size": 10456,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "0100000000010000-f5dccddb37e97724-bd2f6cfad118",
+       "title": "General",
+       "assetId": "3f5a9b2f5ebe982ae3c1eda8ba25d26e",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:bd2f6cfad118975e0775821a99f9b72d2bcd107e59820d719d924ee053c00756",
+       "cheatCount": 17,
+       "lineCount": 102,
+       "relativePath": "delivery/cheats/3f/5a/3f5a9b2f5ebe982ae3c1eda8ba25d26e.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "0100000000010000-f5dccddb37e97724-a2168ef04610",
+       "title": "General",
+       "assetId": "325607dba81aeddf9f2f91ae2b27abbd",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:a2168ef0461032a704e9ee45d3803af6e77f90f93e732cad18b481c9e09d5d65",
+       "cheatCount": 22,
+       "lineCount": 158,
+       "relativePath": "delivery/cheats/32/56/325607dba81aeddf9f2f91ae2b27abbd.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "0100000000010000-f5dccddb37e97724-db3cbb815293",
+       "title": "General",
+       "assetId": "2dfc5c91275464d9f813b2beca9ef00a",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:db3cbb815293567eb3deb8e218ac2475527186e6ded3a7beb5ec63d2b1229d75",
+       "cheatCount": 22,
+       "lineCount": 168,
+       "relativePath": "delivery/cheats/2d/fc/2dfc5c91275464d9f813b2beca9ef00a.txt",
+       "priorityRank": 90
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "titleId": "0100000011D90000",
+   "name": "Pokémon™ Brilliant Diamond",
+   "builds": [
+    {
+     "buildId": "1B5215DF918BA04B",
+     "assetId": "1187d311bd1b8059165f9bff6b0c8f11",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "graphics"
+     ],
+     "primarySource": "chansey",
+     "sources": [
+      "chansey"
+     ],
+     "contentHash": "sha256:3bc0d968262a10f2639a391cefdb15995a9cee952cb21c1d53539c2634fee9af",
+     "cheatCount": 2,
+     "lineCount": 8,
+     "relativePath": "delivery/cheats/11/87/1187d311bd1b8059165f9bff6b0c8f11.txt",
+     "size": 145,
+     "priorityRank": 40,
+     "entries": [
+      {
+       "id": "0100000011d90000-1b5215df918ba04b-3bc0d968262a",
+       "title": "FPS / Graphics",
+       "assetId": "9c993d3bb47831506b21b2bd10f81b4e",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:3bc0d968262a10f2639a391cefdb15995a9cee952cb21c1d53539c2634fee9af",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/9c/99/9c993d3bb47831506b21b2bd10f81b4e.txt",
+       "priorityRank": 40
+      }
+     ]
+    },
+    {
+     "buildId": "35B9D8779B195141",
+     "assetId": "5d444974cc1d275011c3a399a433897f",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "graphics"
+     ],
+     "primarySource": "chansey",
+     "sources": [
+      "chansey"
+     ],
+     "contentHash": "sha256:b030086173bf85e08ccdb3def298f616cd78ce8ed7821bd3559a1be5dbb00287",
+     "cheatCount": 2,
+     "lineCount": 8,
+     "relativePath": "delivery/cheats/5d/44/5d444974cc1d275011c3a399a433897f.txt",
+     "size": 145,
+     "priorityRank": 40,
+     "entries": [
+      {
+       "id": "0100000011d90000-35b9d8779b195141-b030086173bf",
+       "title": "FPS / Graphics",
+       "assetId": "0e0b06fb7e4fdb183e2b44cbaac097c0",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:b030086173bf85e08ccdb3def298f616cd78ce8ed7821bd3559a1be5dbb00287",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/0e/0b/0e0b06fb7e4fdb183e2b44cbaac097c0.txt",
+       "priorityRank": 40
+      }
+     ]
+    },
+    {
+     "buildId": "94CEAE325C205C4B",
+     "assetId": "9ad825755cae3042a232fd969bc865a1",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "graphics"
+     ],
+     "primarySource": "chansey",
+     "sources": [
+      "chansey"
+     ],
+     "contentHash": "sha256:307f88fe6d4067ca10ba401800cad45df5ca058cf27820d2975ff4fdbf748086",
+     "cheatCount": 2,
+     "lineCount": 8,
+     "relativePath": "delivery/cheats/9a/d8/9ad825755cae3042a232fd969bc865a1.txt",
+     "size": 145,
+     "priorityRank": 40,
+     "entries": [
+      {
+       "id": "0100000011d90000-94ceae325c205c4b-307f88fe6d40",
+       "title": "FPS / Graphics",
+       "assetId": "81f513cbbd772372995f3d8485f835e5",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:307f88fe6d4067ca10ba401800cad45df5ca058cf27820d2975ff4fdbf748086",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/81/f5/81f513cbbd772372995f3d8485f835e5.txt",
+       "priorityRank": 40
+      }
+     ]
+    },
+    {
+     "buildId": "BC259F7EE8E79A49",
+     "assetId": "f7ed09a9cdbdfd4e8a8ee6a2dec5ae0b",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "graphics"
+     ],
+     "primarySource": "chansey",
+     "sources": [
+      "chansey"
+     ],
+     "contentHash": "sha256:2161a1585fefe3bff4af1a04244bfcb6648d597d718101cbf53e07452147574e",
+     "cheatCount": 2,
+     "lineCount": 8,
+     "relativePath": "delivery/cheats/f7/ed/f7ed09a9cdbdfd4e8a8ee6a2dec5ae0b.txt",
+     "size": 145,
+     "priorityRank": 40,
+     "entries": [
+      {
+       "id": "0100000011d90000-bc259f7ee8e79a49-2161a1585fef",
+       "title": "FPS / Graphics",
+       "assetId": "45a041c3d1af3a0c858dc501956f35ed",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:2161a1585fefe3bff4af1a04244bfcb6648d597d718101cbf53e07452147574e",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/45/a0/45a041c3d1af3a0c858dc501956f35ed.txt",
+       "priorityRank": 40
+      }
+     ]
+    },
+    {
+     "buildId": "D9E96FB92878E345",
+     "assetId": "ebbcaaac9501613f638df7b34a1b3613",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "graphics"
+     ],
+     "primarySource": "chansey",
+     "sources": [
+      "chansey"
+     ],
+     "contentHash": "sha256:3bc0d968262a10f2639a391cefdb15995a9cee952cb21c1d53539c2634fee9af",
+     "cheatCount": 2,
+     "lineCount": 8,
+     "relativePath": "delivery/cheats/eb/bc/ebbcaaac9501613f638df7b34a1b3613.txt",
+     "size": 145,
+     "priorityRank": 40,
+     "entries": [
+      {
+       "id": "0100000011d90000-d9e96fb92878e345-3bc0d968262a",
+       "title": "FPS / Graphics",
+       "assetId": "5412cf39e8458d0358585dd786f0cc7e",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:3bc0d968262a10f2639a391cefdb15995a9cee952cb21c1d53539c2634fee9af",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/54/12/5412cf39e8458d0358585dd786f0cc7e.txt",
+       "priorityRank": 40
+      }
+     ]
+    },
+    {
+     "buildId": "EA058A067CBD6943",
+     "assetId": "39d912b924e6a94ee8a9230b02232d36",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "general",
+      "graphics"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "chansey",
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:5975f0e5152211bd79757d9ca4247a137d618123561dd19e6474f3ad45a6de18",
+     "cheatCount": 65,
+     "lineCount": 202,
+     "relativePath": "delivery/cheats/39/d9/39d912b924e6a94ee8a9230b02232d36.txt",
+     "size": 5294,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "0100000011d90000-ea058a067cbd6943-37e8e82b43ee",
+       "title": "General",
+       "assetId": "7bb186f646cc4207007c1974d7c817ff",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:37e8e82b43eee56de896cfcd2512e8f04e8867c873cff5db805ce04e97af70e9",
+       "cheatCount": 21,
+       "lineCount": 65,
+       "relativePath": "delivery/cheats/7b/b1/7bb186f646cc4207007c1974d7c817ff.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "0100000011d90000-ea058a067cbd6943-81b92595cc3b",
+       "title": "General",
+       "assetId": "193ae6fbdff9cb17282110c94b9d7227",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:81b92595cc3bf70e079273b254d960f73d19ce7f55e844f5f711074ef4ca3869",
+       "cheatCount": 21,
+       "lineCount": 65,
+       "relativePath": "delivery/cheats/19/3a/193ae6fbdff9cb17282110c94b9d7227.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "0100000011d90000-ea058a067cbd6943-ca28d6ae7e09",
+       "title": "FPS / Graphics",
+       "assetId": "deb153844bcf2fe21560bd0389ff5d88",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:ca28d6ae7e0909250111e29ddcd8245ae7d6e08e738e2dd7b99f928983389feb",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/de/b1/deb153844bcf2fe21560bd0389ff5d88.txt",
+       "priorityRank": 40
+      },
+      {
+       "id": "0100000011d90000-ea058a067cbd6943-d6a855d735e4",
+       "title": "General",
+       "assetId": "867a90ea8b968a97911d4f3231653b1f",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:d6a855d735e431c77d08befe56d56bba533becfb0297c90e1a13427b4ff7f8fa",
+       "cheatCount": 21,
+       "lineCount": 64,
+       "relativePath": "delivery/cheats/86/7a/867a90ea8b968a97911d4f3231653b1f.txt",
+       "priorityRank": 90
+      }
+     ]
+    },
+    {
+     "buildId": "F87FC6075104EC4D",
+     "assetId": "8be368df84a781a2577970ea282c8399",
+     "assetType": "cheat-build",
+     "categories": [
+      "fps",
+      "general",
+      "graphics"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "chansey",
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:778c3b43b05a79b28aa5ea96500782f0f6283794d021a65be733c097981646a3",
+     "cheatCount": 65,
+     "lineCount": 202,
+     "relativePath": "delivery/cheats/8b/e3/8be368df84a781a2577970ea282c8399.txt",
+     "size": 5286,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "0100000011d90000-f87fc6075104ec4d-5428fdc151ac",
+       "title": "General",
+       "assetId": "eb2bcb631e6b89499a9aa3ed82d8b4ed",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:5428fdc151ac73c2f87dd3275ac0742739b829fa2f78374c155b5efcd08d144a",
+       "cheatCount": 21,
+       "lineCount": 65,
+       "relativePath": "delivery/cheats/eb/2b/eb2bcb631e6b89499a9aa3ed82d8b4ed.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "0100000011d90000-f87fc6075104ec4d-9ecdc715041f",
+       "title": "General",
+       "assetId": "c324e83ebd8b0af8218eab07fb965ceb",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:9ecdc715041f96c45fe6395239d617ff60f14527dae07a0981c767ded16bc4fd",
+       "cheatCount": 21,
+       "lineCount": 65,
+       "relativePath": "delivery/cheats/c3/24/c324e83ebd8b0af8218eab07fb965ceb.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "0100000011d90000-f87fc6075104ec4d-7d322d23ca13",
+       "title": "FPS / Graphics",
+       "assetId": "62f2e224ee8e01af4276f5a4063b1125",
+       "assetType": "cheat-entry",
+       "primarySource": "chansey",
+       "sources": [
+        "chansey"
+       ],
+       "categories": [
+        "fps",
+        "graphics"
+       ],
+       "contentHash": "sha256:7d322d23ca13d09bb4fb3e6a18d0635212ffb817e3084f3ff751834c69dd0ee8",
+       "cheatCount": 2,
+       "lineCount": 8,
+       "relativePath": "delivery/cheats/62/f2/62f2e224ee8e01af4276f5a4063b1125.txt",
+       "priorityRank": 40
+      },
+      {
+       "id": "0100000011d90000-f87fc6075104ec4d-3f95c2377ef0",
+       "title": "General",
+       "assetId": "2032d4244fc717d92eda4a02c43a033d",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:3f95c2377ef0af48e8be4c7e8bda9481f89b9eb444ca50c69ec01f18356df769",
+       "cheatCount": 21,
+       "lineCount": 64,
+       "relativePath": "delivery/cheats/20/32/2032d4244fc717d92eda4a02c43a033d.txt",
+       "priorityRank": 90
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "titleId": "010000100FB62000",
+   "name": "Willy Jetman: Astromonkey's Revenge",
+   "builds": [
+    {
+     "buildId": "55EE1A69145DE04E",
+     "assetId": "ee9ed59e4478834187702474e0631aeb",
+     "assetType": "cheat-build",
+     "categories": [
+      "general"
+     ],
+     "primarySource": "gbatempMirror",
+     "sources": [
+      "gbatempMirror",
+      "ibnux",
+      "titledb"
+     ],
+     "contentHash": "sha256:1879cb4a70c1b010c4f3e2bbd3fafc7ca84ff616965f8bb1b9e803b54e300e50",
+     "cheatCount": 18,
+     "lineCount": 135,
+     "relativePath": "delivery/cheats/ee/9e/ee9ed59e4478834187702474e0631aeb.txt",
+     "size": 2432,
+     "priorityRank": 20,
+     "entries": [
+      {
+       "id": "010000100fb62000-55ee1a69145de04e-9477a9cde39c",
+       "title": "General",
+       "assetId": "39305d3b6fa0dc1b9f285f7bab86d045",
+       "assetType": "cheat-entry",
+       "primarySource": "gbatempMirror",
+       "sources": [
+        "gbatempMirror"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:9477a9cde39c5368e3de3629c755eb9737b9854399bc27e963e1ad47722f409b",
+       "cheatCount": 6,
+       "lineCount": 45,
+       "relativePath": "delivery/cheats/39/30/39305d3b6fa0dc1b9f285f7bab86d045.txt",
+       "priorityRank": 20
+      },
+      {
+       "id": "010000100fb62000-55ee1a69145de04e-9ee726bccc59",
+       "title": "General",
+       "assetId": "fed693bbb2b137ab7e49e1d26f4657ed",
+       "assetType": "cheat-entry",
+       "primarySource": "titledb",
+       "sources": [
+        "titledb"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:9ee726bccc593dbf395dfd455b7fcc03241b209d94f986afdf36d6cf6a6cbdc2",
+       "cheatCount": 6,
+       "lineCount": 45,
+       "relativePath": "delivery/cheats/fe/d6/fed693bbb2b137ab7e49e1d26f4657ed.txt",
+       "priorityRank": 30
+      },
+      {
+       "id": "010000100fb62000-55ee1a69145de04e-5bf638277dac",
+       "title": "General",
+       "assetId": "d7f3c4b214f7cd5a13c209c4321c959a",
+       "assetType": "cheat-entry",
+       "primarySource": "ibnux",
+       "sources": [
+        "ibnux"
+       ],
+       "categories": [
+        "general"
+       ],
+       "contentHash": "sha256:5bf638277dac3b7c16d8bbd70f20b704a3675cf53e81b0532ade40b238530c99",
+       "cheatCount": 6,
+       "lineCount": 45,
+       "relativePath": "delivery/cheats/d7/f3/d7f3c4b214f7cd5a13c209c4321c959a.txt",
+       "priorityRank": 90
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

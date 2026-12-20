@@ -1,15 +1,18 @@
 #include "mil/graphics.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "font8x8_basic.h"
+#include "mil/lru_cache.hpp"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -74,8 +77,37 @@ struct CachedScaledImage {
 
 TtfRenderer g_primaryTtfRenderer;
 TtfRenderer g_symbolsTtfRenderer;
-std::map<std::string, CachedImage> g_imageCache;
-std::map<std::string, CachedScaledImage> g_scaledImageCache;
+// Imagens decodificadas no tamanho original só servem para gerar as versões
+// redimensionadas; por isso o orçamento delas é menor. Antes eram mapas sem
+// limite, e cada capa 1280x720 em RGBA ocupa ~3,6 MB.
+constexpr std::size_t kSourceImageBudgetBytes = 24u * 1024u * 1024u;
+constexpr std::size_t kScaledImageBudgetBytes = 48u * 1024u * 1024u;
+// Arquivo ausente/inválido não é relido a cada quadro; tenta de novo depois
+// deste intervalo (a miniatura pode ter acabado de ser baixada).
+constexpr auto kFailedImageRetry = std::chrono::milliseconds(1500);
+
+LruCache<CachedImage> g_imageCache(kSourceImageBudgetBytes);
+LruCache<CachedScaledImage> g_scaledImageCache(kScaledImageBudgetBytes);
+std::unordered_map<std::string, std::chrono::steady_clock::time_point> g_failedImages;
+
+bool RecentlyFailed(const std::string& path) {
+    auto it = g_failedImages.find(path);
+    if (it == g_failedImages.end()) {
+        return false;
+    }
+    if (std::chrono::steady_clock::now() - it->second < kFailedImageRetry) {
+        return true;
+    }
+    g_failedImages.erase(it);
+    return false;
+}
+
+void RememberFailure(const std::string& path) {
+    if (g_failedImages.size() > 512) {
+        g_failedImages.clear();
+    }
+    g_failedImages[path] = std::chrono::steady_clock::now();
+}
 
 TtfRenderer& RendererForFace(FontFace face) {
     return face == FontFace::Symbols ? g_symbolsTtfRenderer : g_primaryTtfRenderer;
@@ -351,13 +383,16 @@ bool ReadBinaryFile(const char* path, std::vector<unsigned char>& data) {
 }
 
 const CachedImage* LoadCachedImage(const std::string& path) {
-    auto it = g_imageCache.find(path);
-    if (it != g_imageCache.end()) {
-        return &it->second;
+    if (const CachedImage* cached = g_imageCache.Find(path)) {
+        return cached;
+    }
+    if (RecentlyFailed(path)) {
+        return nullptr;
     }
 
     std::vector<unsigned char> fileData;
     if (!ReadBinaryFile(path.c_str(), fileData)) {
+        RememberFailure(path);
         return nullptr;
     }
 
@@ -371,6 +406,7 @@ const CachedImage* LoadCachedImage(const std::string& path) {
                                                    &channels,
                                                    STBI_rgb_alpha);
     if (!decoded) {
+        RememberFailure(path);
         return nullptr;
     }
 
@@ -381,8 +417,8 @@ const CachedImage* LoadCachedImage(const std::string& path) {
     image.pixels.assign(decoded, decoded + static_cast<std::size_t>(width * height * 4));
     stbi_image_free(decoded);
 
-    auto [inserted, _] = g_imageCache.emplace(path, std::move(image));
-    return &inserted->second;
+    const std::size_t bytes = image.pixels.size();
+    return g_imageCache.Put(path, std::move(image), bytes);
 }
 
 std::string MakeScaledImageKey(const std::string& path, int width, int height) {
@@ -395,9 +431,8 @@ const CachedScaledImage* LoadScaledImage(const std::string& path, int width, int
     }
 
     const std::string key = MakeScaledImageKey(path, width, height);
-    auto it = g_scaledImageCache.find(key);
-    if (it != g_scaledImageCache.end()) {
-        return &it->second;
+    if (const CachedScaledImage* cached = g_scaledImageCache.Find(key)) {
+        return cached;
     }
 
     const CachedImage* image = LoadCachedImage(path);
@@ -445,8 +480,8 @@ const CachedScaledImage* LoadScaledImage(const std::string& path, int width, int
         }
     }
 
-    auto [inserted, _] = g_scaledImageCache.emplace(key, std::move(scaled));
-    return &inserted->second;
+    const std::size_t bytes = scaled.pixels.size();
+    return g_scaledImageCache.Put(key, std::move(scaled), bytes);
 }
 
 bool EnsureTtfRenderer(FontFace face) {

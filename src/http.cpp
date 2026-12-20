@@ -26,6 +26,13 @@ namespace {
 constexpr const char* kUserAgent = "MIL-Manager/0.1";
 constexpr long kConnectTimeoutMs = 4000;
 constexpr long kRequestTimeoutMs = 8000;
+// Índices (catálogo, trapaças, saves): o resumo de trapaças passa de 4 MB e no
+// console, em Wi-Fi fraca, 8 s não bastavam. O corte por lentidão abaixo evita
+// esperar o tempo todo numa conexão parada.
+constexpr long kIndexConnectTimeoutMs = 10000;
+constexpr long kIndexTimeoutMs = 90000;
+constexpr long kLowSpeedLimitBytes = 256;
+constexpr long kLowSpeedTimeSeconds = 20;
 constexpr long kDownloadConnectTimeoutMs = 12000;
 constexpr long kDownloadTimeoutMs = 120000;
 constexpr int kDownloadRetryCount = 3;
@@ -83,14 +90,33 @@ struct TransferProgressContext {
     bool expectedTotalKnown = false;
 };
 
+thread_local const std::atomic<bool>* t_cancelToken = nullptr;
+
+// Antes a verificação de certificado ficava sempre desligada, o que permitia a
+// alguém na mesma rede trocar o catálogo ou um pacote durante o download.
+std::atomic<bool> g_verifyTls{true};
+std::string g_caBundlePath = kDefaultCaBundlePath;
+
+int CancelOnlyProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return HttpCancelRequested() ? 1 : 0;
+}
+
 void ConfigureCurlCommon(CURL* curl, long connectTimeoutMs = kConnectTimeoutMs, long requestTimeoutMs = kRequestTimeoutMs) {
     curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    if (g_verifyTls.load(std::memory_order_relaxed)) {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+        curl_easy_setopt(curl, CURLOPT_CAINFO, g_caBundlePath.c_str());
+    } else {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    }
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connectTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, requestTimeoutMs);
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, kLowSpeedLimitBytes);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kLowSpeedTimeSeconds);
 }
 
 bool IsRetryableDownloadError(CURLcode code) {
@@ -210,6 +236,9 @@ int TransferProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow
     (void)ultotal;
     (void)ulnow;
 
+    if (HttpCancelRequested()) {
+        return 1;  // curl encerra com CURLE_ABORTED_BY_CALLBACK
+    }
     auto* context = reinterpret_cast<TransferProgressContext*>(clientp);
     if (context == nullptr || context->callback == nullptr) {
         return 0;
@@ -340,28 +369,6 @@ std::string ExtractMegaNodeKey(const std::string& url) {
     }
 
     return {};
-}
-
-bool Base64UrlDecode(std::string encodedValue, std::string& decodedOut) {
-    std::replace(encodedValue.begin(), encodedValue.end(), '-', '+');
-    std::replace(encodedValue.begin(), encodedValue.end(), '_', '/');
-    while (encodedValue.size() % 4 != 0) {
-        encodedValue.push_back('=');
-    }
-
-    decodedOut.assign((encodedValue.size() * 3) / 4 + 1, '\0');
-    std::size_t outputSize = 0;
-    const int base64Result = mbedtls_base64_decode(reinterpret_cast<unsigned char*>(decodedOut.data()),
-                                                   decodedOut.size(),
-                                                   &outputSize,
-                                                   reinterpret_cast<const unsigned char*>(encodedValue.data()),
-                                                   encodedValue.size());
-    if (base64Result != 0) {
-        decodedOut.clear();
-        return false;
-    }
-    decodedOut.resize(outputSize);
-    return true;
 }
 
 bool DecodeMegaNodeKey(const std::string& encodedKey, std::string& keyOut, std::string& ivOut) {
@@ -602,14 +609,14 @@ bool ResolveMegaFile(const std::string& publicUrl, MegaInfo& info, std::string& 
     const std::string fileId = ExtractMegaId(publicUrl);
     const std::string encodedKey = ExtractMegaNodeKey(publicUrl);
     if (fileId.empty() || encodedKey.empty()) {
-        error = "Link do MEGA inv????lido.";
+        error = "Link do MEGA inválido.";
         return false;
     }
 
     std::string key;
     std::string iv;
     if (!DecodeMegaNodeKey(encodedKey, key, iv)) {
-        error = "N????o foi poss????vel decodificar a chave do MEGA.";
+        error = "Não foi possível decodificar a chave do MEGA.";
         return false;
     }
 
@@ -635,7 +642,7 @@ bool ResolveMegaFile(const std::string& publicUrl, MegaInfo& info, std::string& 
     const auto& object = first.get<picojson::object>();
     const auto directUrlIt = object.find("g");
     if (directUrlIt == object.end() || !directUrlIt->second.is<std::string>()) {
-        error = "MEGA n????o retornou a URL de download.";
+        error = "MEGA não retornou a URL de download.";
         return false;
     }
 
@@ -650,13 +657,13 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     const std::string folderId = ExtractMegaFolderId(publicUrl);
     const std::string encodedFolderKey = ExtractMegaNodeKey(publicUrl);
     if (folderId.empty() || encodedFolderKey.empty()) {
-        error = "Link de pasta do MEGA inv????lido.";
+        error = "Link de pasta do MEGA inválido.";
         return false;
     }
 
     std::string folderKey;
     if (!DecodeMegaFolderKey(encodedFolderKey, folderKey)) {
-        error = "N????o foi poss????vel decodificar a chave da pasta do MEGA.";
+        error = "Não foi possível decodificar a chave da pasta do MEGA.";
         return false;
     }
 
@@ -716,7 +723,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     }
 
     if (rootHandle.empty()) {
-        error = "N????o foi poss????vel identificar a pasta raiz do link do MEGA.";
+        error = "Não foi possível identificar a pasta raiz do link do MEGA.";
         return false;
     }
 
@@ -750,7 +757,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     }
 
     if (!foundFallback) {
-        error = "Nenhum arquivo v????lido encontrado na pasta do MEGA.";
+        error = "Nenhum arquivo válido encontrado na pasta do MEGA.";
         return false;
     }
 
@@ -769,7 +776,7 @@ bool ResolveMegaFolderFile(const std::string& publicUrl, MegaInfo& info, std::st
     const auto& fileObject = fileFirst.get<picojson::object>();
     const auto directUrlIt = fileObject.find("g");
     if (directUrlIt == fileObject.end() || !directUrlIt->second.is<std::string>()) {
-        error = "Pasta do MEGA n????o retornou URL de download para o ????ndice.";
+        error = "Pasta do MEGA não retornou URL de download para o índice.";
         return false;
     }
 
@@ -874,42 +881,22 @@ bool PerformGetRequest(const std::string& url, HttpResponse& response, std::stri
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response.body);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
-    ConfigureCurlCommon(curl);
+    ConfigureCurlCommon(curl, kIndexConnectTimeoutMs, kIndexTimeoutMs);
+    // JSON comprime ~5x (4,3 MB -> 0,8 MB no resumo de trapaças).
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 
     const CURLcode result = curl_easy_perform(curl);
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response.statusCode);
     curl_easy_cleanup(curl);
 
     if (result != CURLE_OK) {
-        error = std::string("Falha na requisiÃ§Ã£o HTTP: ") + curl_easy_strerror(result);
+        error = std::string("Falha na requisição HTTP: ") + curl_easy_strerror(result);
         return false;
     }
     return true;
 }
 
 }  // namespace
-
-bool Base64UrlDecode(std::string encodedValue, std::string& decodedOut) {
-    std::replace(encodedValue.begin(), encodedValue.end(), '-', '+');
-    std::replace(encodedValue.begin(), encodedValue.end(), '_', '/');
-    while (encodedValue.size() % 4 != 0) {
-        encodedValue.push_back('=');
-    }
-
-    decodedOut.assign((encodedValue.size() * 3) / 4 + 1, '\0');
-    std::size_t outputSize = 0;
-    const int base64Result = mbedtls_base64_decode(reinterpret_cast<unsigned char*>(decodedOut.data()),
-                                                   decodedOut.size(),
-                                                   &outputSize,
-                                                   reinterpret_cast<const unsigned char*>(encodedValue.data()),
-                                                   encodedValue.size());
-    if (base64Result != 0) {
-        decodedOut.clear();
-        return false;
-    }
-    decodedOut.resize(outputSize);
-    return true;
-}
 
 bool HttpGetToString(const std::string& url, HttpResponse& response, std::string& error) {
     if (!IsMegaUrl(url)) {
@@ -930,7 +917,7 @@ bool HttpGetToString(const std::string& url, HttpResponse& response, std::string
     if (megaInfo.valid) {
         auto* context = static_cast<Aes128CtrContext*>(malloc(sizeof(Aes128CtrContext)));
         if (!context) {
-            error = "Sem memÃ³ria para inicializar descriptografia do MEGA.";
+            error = "Sem memória para inicializar descriptografia do MEGA.";
             return false;
         }
         aes128CtrContextCreate(context, megaInfo.key.data(), megaInfo.iv.data());
@@ -953,7 +940,7 @@ bool HttpGetToString(const std::string& url, HttpResponse& response, std::string
     curl_easy_cleanup(curl);
 
     if (result != CURLE_OK) {
-        error = std::string("Falha na requisiÃ§Ã£o HTTP do MEGA: ") + curl_easy_strerror(result);
+        error = std::string("Falha na requisição HTTP do MEGA: ") + curl_easy_strerror(result);
         return false;
     }
     return true;
@@ -1049,8 +1036,18 @@ bool HttpDownloadToFileWithOptions(const std::string& url,
             curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
             curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, TransferProgressCallback);
             curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progressContext);
+        } else if (t_cancelToken != nullptr) {
+            curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CancelOnlyProgressCallback);
         }
         ConfigureCurlCommon(curl, options.connectTimeoutMs, options.requestTimeoutMs);
+#if defined(MIL_SIM)
+        // Gancho de teste do simulador: limita a velocidade dos downloads de
+        // arquivos (não dos índices) para exercitar o cancelamento.
+        if (const char* maxSpeed = std::getenv("MIL_SIM_MAX_RECV_BPS")) {
+            curl_easy_setopt(curl, CURLOPT_MAX_RECV_SPEED_LARGE, static_cast<curl_off_t>(std::atoll(maxSpeed)));
+        }
+#endif
 
         const CURLcode result = curl_easy_perform(curl);
         long statusCode = 0;
@@ -1090,6 +1087,12 @@ bool HttpDownloadToFileWithOptions(const std::string& url,
                 options.progressCallback(completedBytes, totalBytes, totalKnown, options.progressUserData);
             }
             return true;
+        }
+
+        if (result == CURLE_ABORTED_BY_CALLBACK || HttpCancelRequested()) {
+            remove(outputPath.c_str());
+            error = kHttpCancelledError;
+            return false;
         }
 
         const bool retryable = IsRetryableDownloadError(result) || IsRetryableHttpStatus(statusCode);
@@ -1158,7 +1161,7 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
     std::ifstream input(cachePath, std::ios::binary);
     if (!input.good()) {
         if (error.empty()) {
-            error = "Cache local indisponÃ­vel.";
+            error = "Cache local indisponível.";
         }
         return false;
     }
@@ -1168,6 +1171,29 @@ bool HttpGetWithCache(const std::vector<std::string>& urls,
     response.body.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     source = cachePath;
     return true;
+}
+
+void ConfigureHttpTls(bool verify, const std::string& caBundlePath) {
+    g_caBundlePath = caBundlePath.empty() ? std::string(kDefaultCaBundlePath) : caBundlePath;
+#if defined(MIL_SIM)
+    // No simulador, permite usar o bundle do sistema/proxy (ex.: rede corporativa).
+    if (const char* override = std::getenv("MIL_SIM_CA_FILE")) {
+        g_caBundlePath = override;
+    }
+#endif
+    g_verifyTls.store(verify, std::memory_order_relaxed);
+}
+
+HttpCancelScope::HttpCancelScope(const std::atomic<bool>* token) : previous_(t_cancelToken) {
+    t_cancelToken = token;
+}
+
+HttpCancelScope::~HttpCancelScope() {
+    t_cancelToken = previous_;
+}
+
+bool HttpCancelRequested() {
+    return t_cancelToken != nullptr && t_cancelToken->load(std::memory_order_relaxed);
 }
 
 }  // namespace mil

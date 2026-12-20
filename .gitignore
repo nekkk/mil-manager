@@ -15,3 +15,12 @@ Thumbs.db
 *.tmp
 __pycache__/
 *.pyc
+build-host/
+sim-work/
+sim-out/
+build-hub/
+build-hub-pc/
+build-hub-nx/
+hub-screens/
+*.keys
+keys.dat

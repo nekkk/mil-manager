@@ -81,6 +81,8 @@ bool ParseSaveVariant(const picojson::object& object, SaveVariantRecord& variant
 bool ParseSaveTitle(const picojson::object& object, SaveTitleRecord& title) {
     title.titleId = ToLowerAscii(GetString(object, "titleId"));
     title.name = GetString(object, "name");
+    title.iconUrl = GetString(object, "iconUrl");
+    title.bannerUrl = GetString(object, "bannerUrl");
     title.categories = GetStringArray(object, "categories");
 
     const auto variantsIt = object.find("variants");

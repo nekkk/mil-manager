@@ -135,6 +135,9 @@ bool ParseEntry(const picojson::object& object, CatalogEntry& entry) {
     entry.downloadUrl = GetString(object, "downloadUrl");
     entry.size = GetUint64(object, "size");
     entry.detailsUrl = GetString(object, "detailsUrl");
+    entry.addedAt = GetString(object, "addedAt");
+    entry.cardUrl = GetString(object, "cardUrl");
+    entry.updatedAt = GetString(object, "updatedAt");
     entry.coverUrl = GetString(object, "coverUrl");
     if (entry.coverUrl.empty()) {
         entry.coverUrl = GetString(object, "imageUrl");

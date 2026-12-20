@@ -81,6 +81,9 @@ struct CatalogEntry {
     std::string coverUrl;
     std::string iconUrl;
     std::string thumbnailUrl;
+    std::string cardUrl;    // capa reduzida (480x270) publicada pelo catálogo (opcional)
+    std::string addedAt;    // AAAA-MM-DD (opcional; índices antigos não têm)
+    std::string updatedAt;  // AAAA-MM-DD (opcional)
     std::vector<std::string> tags;
     CompatibilityRule compatibility;
     std::vector<CatalogVariant> variants;
@@ -142,6 +145,8 @@ struct CheatBuildRecord {
 struct CheatTitleRecord {
     std::string titleId;
     std::string name;
+    std::string iconUrl;    // opcional (TitleDB)
+    std::string bannerUrl;  // opcional (TitleDB)
     std::vector<CheatBuildRecord> builds;
 };
 
@@ -185,6 +190,8 @@ struct SaveVariantRecord {
 struct SaveTitleRecord {
     std::string titleId;
     std::string name;
+    std::string iconUrl;    // opcional (TitleDB)
+    std::string bannerUrl;  // opcional (TitleDB)
     std::vector<std::string> categories;
     std::vector<SaveVariantRecord> variants;
 };
@@ -241,6 +248,9 @@ struct AppConfig {
     ThemeMode theme = ThemeMode::Light;
     InstalledTitleScanMode scanMode = InstalledTitleScanMode::Auto;
     std::vector<std::string> catalogUrls;
+    // Verifica certificados HTTPS (lista de CAs em romfs:/certs/cacert.pem).
+    // "verify_tls=0" no settings.ini desliga, como último recurso.
+    bool verifyTls = true;
 };
 
 inline std::string ToLowerAscii(std::string value) {
