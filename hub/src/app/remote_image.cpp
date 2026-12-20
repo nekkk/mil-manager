@@ -35,7 +35,7 @@ namespace hub {
 
 namespace {
 
-constexpr const char* kImageCacheDir = "sdmc:/switch/mil_manager/cache/hub-images";
+constexpr const char* kImageCacheDir = "sdmc:/switch/mil_hub/cache/hub-images";
 
 struct Decoded {
     int width = 0;
@@ -86,8 +86,8 @@ bool FileExists(const std::string& path) {
 
 void EnsureCacheDir() {
     mkdir("sdmc:/switch", 0777);
-    mkdir("sdmc:/switch/mil_manager", 0777);
-    mkdir("sdmc:/switch/mil_manager/cache", 0777);
+    mkdir("sdmc:/switch/mil_hub", 0777);
+    mkdir("sdmc:/switch/mil_hub/cache", 0777);
     mkdir(kImageCacheDir, 0777);
 }
 

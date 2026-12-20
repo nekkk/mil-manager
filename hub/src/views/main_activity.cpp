@@ -179,7 +179,7 @@ brls::View* MainActivity::createContentView() {
     root_->registerAction("Ordem", brls::BUTTON_RT, [this](brls::View*) {
         cycleSort(1);
         return true;
-    });
+    }, true);  // oculto na barra inferior (os textos não cabiam)
     root_->registerAction("Ordem anterior", brls::BUTTON_LT, [this](brls::View*) {
         cycleSort(-1);
         return true;

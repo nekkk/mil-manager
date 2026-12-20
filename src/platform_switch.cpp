@@ -22,8 +22,8 @@ namespace {
 
 constexpr u32 kFramebufferWidth = 1280;
 constexpr u32 kFramebufferHeight = 720;
-constexpr const char* kInstalledIconCacheDir = "sdmc:/switch/mil_manager/cache/installed-icons/";
-constexpr const char* kBuildIdCacheDir = "sdmc:/switch/mil_manager/cache/build-ids/";
+constexpr const char* kInstalledIconCacheDir = MIL_DATA_ROOT "/cache/installed-icons/";
+constexpr const char* kBuildIdCacheDir = MIL_DATA_ROOT "/cache/build-ids/";
 constexpr const char* kCheatVersionsDirectory =
     "https://raw.githubusercontent.com/HamletDuFromage/switch-cheats-db/master/versions/";
 

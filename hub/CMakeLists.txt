@@ -121,6 +121,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE borealis ${APP_PLATFORM_LIB})
 set(MIL_HUB_BUILD "0" CACHE STRING "Número do build (0 = local)")
 set(MIL_HUB_COMMIT "local" CACHE STRING "Commit do build")
 target_compile_definitions(${PROJECT_NAME} PRIVATE
+    MIL_HUB_DATA=1
     MIL_HUB_BUILD=${MIL_HUB_BUILD}
     MIL_HUB_COMMIT="${MIL_HUB_COMMIT}"
     MIL_HUB_VERSION="${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_ALTER}")
