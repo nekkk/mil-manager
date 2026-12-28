@@ -301,14 +301,16 @@ brls::View* MainActivity::createContentView() {
     bar_ = new HubBottomBar();
     root_->addView(bar_);
 
+    // L/R: atalho entre as páginas, sem dica na barra. O caminho principal é o menu
+    // inicial; as dicas eram da época das abas no topo.
     root_->registerAction("Anterior", brls::BUTTON_LB, [this](brls::View*) {
         cyclePage(-1);
         return true;
-    });
+    }, true);
     root_->registerAction("Próxima", brls::BUTTON_RB, [this](brls::View*) {
         cyclePage(1);
         return true;
-    });
+    }, true);
     root_->registerAction("Buscar", brls::BUTTON_Y, [this](brls::View*) {
         openSearch();
         return true;
