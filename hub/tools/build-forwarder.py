@@ -30,7 +30,7 @@ DEFAULT_TITLE_ID = "01004D494C481000"
 DEFAULT_TITLE_NAME = "MIL Hub"
 DEFAULT_AUTHOR = "MIL"
 DEFAULT_NRO_PATH = "sdmc:/switch/mil_hub/mil_hub.nro"
-DEFAULT_FORWARDER_VERSION = 1
+DEFAULT_FORWARDER_VERSION = 2  # 2: ícone novo
 
 
 def strip_jpeg_app_markers(jpeg: bytes) -> bytes:

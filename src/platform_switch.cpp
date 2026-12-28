@@ -610,7 +610,11 @@ bool TryGetHighestInstalledVersionRaw(std::uint64_t applicationId, std::uint32_t
 
     std::uint32_t highest = 0;
     for (s32 index = 0; index < count; ++index) {
-        highest = std::max(highest, static_cast<std::uint32_t>(statuses[index].version));
+        // Só o jogo e a atualização: DLCs têm numeração própria, às vezes maior.
+        if (statuses[index].meta_type == NcmContentMetaType_Application ||
+            statuses[index].meta_type == NcmContentMetaType_Patch) {
+            highest = std::max(highest, static_cast<std::uint32_t>(statuses[index].version));
+        }
     }
 
     version = highest;

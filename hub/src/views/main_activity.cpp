@@ -24,6 +24,11 @@ bool LessByName(const mil::CatalogEntry* a, const mil::CatalogEntry* b) {
     });
 }
 
+// Alguns títulos dos índices de trapaças só têm o Title ID no lugar do nome.
+bool HasName(const mil::CatalogEntry* entry) {
+    return entry->name.size() < 15 || entry->name.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos;
+}
+
 const std::string& EntryDate(const mil::CatalogEntry* entry) {
     return entry->updatedAt.empty() ? entry->addedAt : entry->updatedAt;
 }
@@ -45,9 +50,11 @@ std::vector<const mil::CatalogEntry*> SortEntries(std::vector<const mil::Catalog
             break;
         case SortMode::AZ:
             std::stable_sort(entries.begin(), entries.end(), LessByName);
+            std::stable_partition(entries.begin(), entries.end(), HasName);
             break;
         case SortMode::ZA:
             std::stable_sort(entries.begin(), entries.end(), [](const auto* a, const auto* b) { return LessByName(b, a); });
+            std::stable_partition(entries.begin(), entries.end(), HasName);
             break;
         case SortMode::Installed: {
             CatalogStore& store = CatalogStore::instance();
@@ -107,7 +114,7 @@ brls::Box* MakePage() {
 brls::Box* MakeHeading(const std::string& title, int count) {
     auto* row = new brls::Box(brls::Axis::ROW);
     row->setAlignItems(brls::AlignItems::CENTER);
-    auto* lamp = new LampView(76);
+    auto* lamp = new StatusLamp(76);
     lamp->setMarginRight(20);
     row->addView(lamp);
     auto* text = MakeTitle(title, 42, palette::text);
@@ -128,6 +135,49 @@ brls::ScrollingFrame* MakeVerticalScroller(brls::View* content) {
     scroller->setContentView(content);
     return scroller;
 }
+
+// Lista que cria as linhas aos poucos, conforme a rolagem chega perto do fim: as
+// de trapaças têm milhares de jogos e criar tudo de uma vez pesaria na memória.
+class GrowingList : public brls::Box {
+public:
+    GrowingList() : brls::Box(brls::Axis::COLUMN) {}
+    ~GrowingList() override { *alive_ = false; }
+
+    void setSource(std::size_t count, std::function<brls::View*(std::size_t)> makeRow) {
+        count_ = count;
+        makeRow_ = std::move(makeRow);
+        grow();
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override {
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+        if (next_ < count_ && !pending_ && y + height < brls::Application::contentHeight * 2.5f) {
+            // Fora do desenho: a árvore de vistas não pode mudar no meio dele.
+            pending_ = true;
+            brls::sync([this, alive = alive_]() {
+                if (*alive) {
+                    pending_ = false;
+                    grow();
+                }
+            });
+        }
+    }
+
+private:
+    void grow() {
+        constexpr std::size_t kStep = 40;
+        for (const std::size_t end = std::min(count_, next_ + kStep); next_ < end; ++next_) {
+            addView(makeRow_(next_));
+        }
+    }
+
+    std::size_t count_ = 0;
+    std::size_t next_ = 0;
+    std::function<brls::View*(std::size_t)> makeRow_;
+    bool pending_ = false;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
 
 // Fundo da tela, na cor do tema.
 class Backdrop : public brls::Box {
@@ -387,7 +437,7 @@ void MainActivity::cycleSort(int delta) {
     if (page_ == Page::Translations || page_ == Page::Mods) {
         modes = {SortMode::Recent, SortMode::Oldest, SortMode::AZ, SortMode::ZA, SortMode::Installed, SortMode::Owned};
     } else if ((page_ == Page::Cheats || page_ == Page::Saves) && CatalogStore::instance().extrasLoaded()) {
-        modes = {SortMode::AZ, SortMode::ZA, SortMode::Installed};
+        modes = {SortMode::AZ, SortMode::ZA, SortMode::Installed, SortMode::Owned};
     } else {
         return;
     }
@@ -695,8 +745,12 @@ SortMode MainActivity::sortFor(Page page) const {
     if (it != sort_.end()) {
         return it->second;
     }
-    // Catálogo: novidades primeiro. Trapaças/saves não têm datas: ordem alfabética.
-    return (page == Page::Cheats || page == Page::Saves) ? SortMode::AZ : SortMode::Recent;
+    if (page == Page::Cheats || page == Page::Saves) {
+        // São milhares de jogos: abre nos que estão no console, se houver algum.
+        const auto section = page == Page::Cheats ? mil::ContentSection::Cheats : mil::ContentSection::SaveGames;
+        return CatalogStore::instance().extrasForInstalledGames(section).empty() ? SortMode::AZ : SortMode::Owned;
+    }
+    return SortMode::Recent;  // catálogo: novidades primeiro
 }
 
 brls::View* MainActivity::buildSortBar(bool withDates) {
@@ -712,17 +766,17 @@ brls::View* MainActivity::buildSortBar(bool withDates) {
     struct Option {
         SortMode mode;
         const char* text;
-        bool catalogOnly;  // datas e "Possuídos" só fazem sentido nas abas do catálogo
+        bool needsDates;  // trapaças e saves não têm datas
     };
     static const Option kOptions[] = {{SortMode::Recent, "Recentes", true},
                                       {SortMode::Oldest, "Antigos", true},
                                       {SortMode::AZ, "A–Z", false},
                                       {SortMode::ZA, "Z–A", false},
                                       {SortMode::Installed, "Instalados", false},
-                                      {SortMode::Owned, "Possuídos", true}};
+                                      {SortMode::Owned, "Possuídos", false}};
     const SortMode current = sortFor(page_);
     for (const auto& option : kOptions) {
-        if (option.catalogOnly && !withDates) {
+        if (option.needsDates && !withDates) {
             continue;
         }
         const SortMode mode = option.mode;
@@ -774,16 +828,17 @@ brls::View* MainActivity::buildList(const std::string& title, const std::string&
         empty->setWidth(500);
         left->addView(empty);
     } else {
-        auto* list = new brls::Box(brls::Axis::COLUMN);
+        auto* list = new GrowingList();
         list->setPadding(12, 0, 24, 0);
-        for (const auto* entry : entries) {
+        list->setSource(entries.size(), [this, entries](std::size_t index) -> brls::View* {
+            const mil::CatalogEntry* entry = entries[index];
             const std::string id = entry->id;
             auto* row = new BandItem(entry->name, {54, 42, 28, 35, 70, 590, palette::yellow, palette::black},
                                      [id]() { OpenDetails(id); });
             row->setMark(CatalogStore::instance().isInstalled(*entry));
             row->setOnFocus([this, entry]() { showPreview(*entry, ""); });
-            list->addView(row);
-        }
+            return row;
+        });
         auto* scroller = new brls::ScrollingFrame();
         scroller->setGrow(1);
         scroller->setScrollingIndicatorVisible(false);
@@ -830,28 +885,24 @@ brls::View* MainActivity::buildExtras(Page page) {
         });
         return buildMessage("Carregando " + what + "...", "O índice tem milhares de jogos; a primeira carga pode levar alguns segundos.");
     }
-    const auto section = cheats ? mil::ContentSection::Cheats : mil::ContentSection::SaveGames;
-    const auto& all = cheats ? store.cheatEntries() : store.saveEntries();
-    const auto mine = store.extrasForInstalledGames(section);
-
-    std::string hint = "Para os seus jogos. Há " + what + " para " + std::to_string(all.size()) +
-                       " jogos: use Buscar (Y) para encontrar qualquer um deles.";
-    std::vector<const mil::CatalogEntry*> shown = SortEntries(mine, sortFor(page));
-    if (mine.empty()) {
-        // Nenhum jogo instalado detectado (ex.: emulador sem lista): mostra uma amostra.
-        hint = "Nenhum jogo instalado com " + what + " foi encontrado. Estes são alguns dos " + std::to_string(all.size()) +
-               " títulos disponíveis; use Buscar (Y) para encontrar qualquer um deles.";
-        for (std::size_t i = 0; i < all.size() && shown.size() < 18; ++i) {
-            if (!all[i].iconUrl.empty()) {
-                shown.push_back(&all[i]);
-            }
-        }
+    std::vector<const mil::CatalogEntry*> all;
+    for (const auto& entry : cheats ? store.cheatEntries() : store.saveEntries()) {
+        all.push_back(&entry);
     }
-    // Sem datas nestes índices: A–Z, Z–A, Instalados.
-    return buildList(cheats ? "Trapaças" : "Saves", hint, shown, buildSortBar(false),
-                     sortFor(page) == SortMode::Installed
+    const SortMode mode = sortFor(page);
+    const std::string total = std::to_string(all.size());
+    std::string hint;
+    if (mode == SortMode::Owned) {
+        hint = "Só os seus jogos. A–Z mostra todos os " + total + " com " + what + ".";
+    } else if (mode != SortMode::Installed) {
+        hint = "Todos os jogos com " + what + ". Use Buscar (Y) para ir direto a um deles.";
+    }
+    // Sem datas nestes índices: A–Z, Z–A, Instalados, Possuídos.
+    return buildList(cheats ? "Trapaças" : "Saves", hint, SortEntries(std::move(all), mode), buildSortBar(false),
+                     mode == SortMode::Installed
                          ? std::string("Nenhum ") + (cheats ? "pacote de trapaças instalado." : "save aplicado.")
-                         : "Nada encontrado.");
+                     : mode == SortMode::Owned ? "Nenhum jogo do seu console tem " + what + "."
+                                               : "Nada encontrado.");
 }
 
 brls::View* MainActivity::buildDownloads() {

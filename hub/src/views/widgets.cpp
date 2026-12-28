@@ -264,7 +264,12 @@ std::string EntrySubtitle(const mil::CatalogEntry& entry) {
 }
 
 void ShowEntryArt(ArtView* art, const mil::CatalogEntry& entry) {
-    if (entry.cardUrl.empty() && entry.coverUrl.empty()) {
+    const bool localIcon = !entry.iconUrl.empty() && entry.iconUrl.rfind("http", 0) != 0;
+    if (localIcon) {
+        // Ícone do jogo instalado: já está no cartão e aparece mesmo se o servidor da
+        // capa não responder (muitos consoles bloqueiam os endereços da Nintendo).
+        art->show(entry.iconUrl, entry.coverUrl, true);
+    } else if (entry.cardUrl.empty() && entry.coverUrl.empty()) {
         art->show(!entry.iconUrl.empty() ? entry.iconUrl : entry.thumbnailUrl, "", true);
     } else {
         art->show(entry.cardUrl, entry.coverUrl, false);

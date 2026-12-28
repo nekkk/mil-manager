@@ -43,6 +43,9 @@ public:
     std::vector<const mil::CatalogEntry*> search(const std::string& query) const;
 
     const mil::InstalledTitle* installedTitleFor(const mil::CatalogEntry& entry) const;
+    // Descobre o build do jogo instalado (versão do console + banco de versões; fica em
+    // cache no cartão). Só para o jogo pedido; onDone roda na thread da interface.
+    void resolveBuildIdAsync(const mil::CatalogEntry& entry, std::function<void()> onDone);
     bool isInstalled(const mil::CatalogEntry& entry) const;
     const mil::InstallReceipt* receiptFor(const mil::CatalogEntry& entry) const;
     void reloadReceipts();

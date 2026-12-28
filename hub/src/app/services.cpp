@@ -236,6 +236,27 @@ const mil::InstallReceipt* CatalogStore::receiptFor(const mil::CatalogEntry& ent
     return nullptr;
 }
 
+void CatalogStore::resolveBuildIdAsync(const mil::CatalogEntry& entry, std::function<void()> onDone) {
+    const mil::InstalledTitle* installed = installedTitleFor(entry);
+    if (!installed || !installed->buildIdHex.empty()) {
+        onDone();
+        return;
+    }
+    RunHeavy([this, onDone, title = *installed]() mutable {
+        std::string note;
+        mil::TryResolveInstalledTitleBuildId(title, true, note);
+        diag::Step("build de " + title.titleIdHex + ": " + (title.buildIdHex.empty() ? "não detectado" : title.buildIdHex) +
+                   " (" + note + ")");
+        brls::sync([this, onDone, title]() {
+            auto it = installedIndex_.find(Lower(title.titleIdHex));
+            if (it != installedIndex_.end() && !title.buildIdHex.empty()) {
+                installed_[it->second].buildIdHex = title.buildIdHex;
+            }
+            onDone();
+        });
+    });
+}
+
 bool CatalogStore::isInstalled(const mil::CatalogEntry& entry) const { return receiptFor(entry) != nullptr; }
 
 std::string CatalogStore::resolveDownloadUrl(const mil::CatalogEntry& entry) const {

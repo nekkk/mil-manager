@@ -90,6 +90,18 @@ private:
     float level_ = 1;
 };
 
+// Lâmpada do topo das telas: enche de luz com os downloads. Tocar nela troca o tema.
+class StatusLamp : public brls::Box {
+public:
+    explicit StatusLamp(float height);
+    ~StatusLamp() override;
+
+private:
+    void refresh();
+    LampView* lamp_ = nullptr;
+    std::size_t listener_ = 0;
+};
+
 // Imagem recortada em paralelogramo.
 class SlantImage : public RemoteImage {
 public:
@@ -103,7 +115,7 @@ class ArtView : public RemoteImage {
 public:
     ArtView(float left, float width);
     // preview: capa leve; full: capa grande, pedida se o foco ficar parado.
-    // icon: imagem quadrada, mostrada inteira sobre a retícula vermelha.
+    // icon: a capa leve é um ícone quadrado, mostrado inteiro sobre a retícula vermelha.
     void show(const std::string& preview, const std::string& full, bool icon);
     void innerSetImage(int texture) override;
     void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
@@ -112,6 +124,7 @@ public:
 private:
     std::string preview_;
     std::string full_;
+    std::string loaded_;  // endereço da textura que está na tela
     bool icon_ = false;
     bool shownIsIcon_ = false;
     bool stale_ = false;
@@ -120,7 +133,7 @@ private:
     brls::Time loadedAt_ = 0;
 };
 
-// Barra inferior: lâmpada, espaço livre, rede, bateria, relógio e dicas dos botões.
+// Barra inferior: espaço livre, rede, bateria, relógio e dicas dos botões.
 class HubBottomBar : public brls::Box {
 public:
     HubBottomBar();
@@ -130,8 +143,6 @@ public:
               brls::FrameContext* ctx) override;
 
 private:
-    void refreshLamp();
-    LampView* lamp_ = nullptr;
     ThemedLabel* sd_ = nullptr;
     ThemedLabel* nand_ = nullptr;
     std::size_t listener_ = 0;

@@ -61,9 +61,9 @@ brls::Box* OptionRow(const std::string& title, const std::string& subtitle, bool
     sub->setMarginTop(3);
     texts->addView(sub);
     row->addView(texts);
-    if (highlight) {
-        row->addView(MakeChip("Seu jogo", palette::yellow, palette::black));
-    }
+    auto* chip = MakeChip("Seu jogo", palette::yellow, palette::black);
+    chip->setVisibility(highlight ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    row->addView(chip);  // sempre a última: a tela pode mostrá-la depois
     row->registerClickAction([onClick](brls::View*) {
         onClick();
         return true;
@@ -158,6 +158,7 @@ private:
 DetailsActivity::DetailsActivity(std::string entryId) : entryId_(std::move(entryId)) {}
 
 DetailsActivity::~DetailsActivity() {
+    *alive_ = false;
     if (listener_ != 0) {
         DownloadManager::instance().removeListener(listener_);
     }
@@ -282,8 +283,9 @@ brls::View* DetailsActivity::createContentView() {
             addInfo(InfoRow("TRAPAÇAS", std::to_string(total)));
         }
         if (installedGame) {
-            addInfo(InfoRow("BUILD DO SEU JOGO",
-                                   installedGame->buildIdHex.empty() ? "Não detectado" : installedGame->buildIdHex));
+            auto* row = InfoRow("BUILD DO SEU JOGO", "");
+            gameBuild_ = static_cast<ThemedLabel*>(row->getChildren().back());
+            addInfo(row);
         }
         if (const mil::InstallReceipt* receipt = store.receiptFor(*entry)) {
             addInfo(InfoRow("INSTALADO", "Build " + receipt->packageVersion, palette::ok));
@@ -363,7 +365,27 @@ brls::View* DetailsActivity::createContentView() {
 
     listener_ = DownloadManager::instance().addListener([this]() { refreshAction(); });
     refreshAction();
+    if (gameBuild_) {
+        refreshGameBuild(true);
+        std::shared_ptr<bool> alive = alive_;
+        store.resolveBuildIdAsync(*entry, [this, alive]() {
+            if (*alive) {
+                refreshGameBuild(false);
+                refreshAction();  // o build sugerido pode ter mudado
+            }
+        });
+    }
     return root;
+}
+
+void DetailsActivity::refreshGameBuild(bool searching) {
+    const mil::CatalogEntry* entry = FindEntry(entryId_);
+    const mil::InstalledTitle* installed = entry ? CatalogStore::instance().installedTitleFor(*entry) : nullptr;
+    const std::string mine = installed ? Lower(installed->buildIdHex) : std::string();
+    gameBuild_->setText(!mine.empty() ? mine : searching ? "Procurando..." : "Não detectado");
+    for (const auto& [build, chip] : buildChips_) {
+        chip->setVisibility(!mine.empty() && build == mine ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    }
 }
 
 void DetailsActivity::refreshAction() {
@@ -526,8 +548,6 @@ void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEnt
     hint->setWidth(kTextWidth);
     hint->setMarginBottom(12);
     container->addView(hint);
-    const mil::InstalledTitle* installed = store.installedTitleFor(entry);
-    const std::string mine = installed ? Lower(installed->buildIdHex) : std::string();
     const std::string id = entry.id;
     for (const auto& build : cheat->builds) {
         std::vector<std::string> parts;
@@ -538,7 +558,7 @@ void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEnt
             parts.push_back(FormatBytes(build.size));
         }
         const std::string buildId = build.buildId;
-        container->addView(OptionRow("Build " + build.buildId, Join(parts, "  •  "), !mine.empty() && Lower(buildId) == mine,
+        auto* row = OptionRow("Build " + build.buildId, Join(parts, "  •  "), false,
                                      [id, buildId]() {
                                          CatalogStore& s = CatalogStore::instance();
                                          const mil::CatalogEntry* current = s.findEntry(id);
@@ -551,7 +571,9 @@ void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEnt
                                                  DownloadManager::instance().enqueueCheat(*current, b);
                                              }
                                          }
-                                     }));
+                                     });
+        buildChips_.emplace_back(Lower(buildId), row->getChildren().back());
+        container->addView(row);
     }
 }
 

@@ -75,6 +75,14 @@ std::string ProcessedPathFor(const std::string& url, int maxWidth, int maxHeight
     return std::string(kImageCacheDir) + name;
 }
 
+bool IsRemote(const std::string& url) { return url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0; }
+
+std::string HostOf(const std::string& url) {
+    const std::size_t start = url.find("://");
+    const std::size_t from = start == std::string::npos ? 0 : start + 3;
+    return url.substr(from, url.find('/', from) - from);
+}
+
 std::string MemoryKey(const std::string& url, int maxWidth, int maxHeight) {
     return url + "|" + std::to_string(maxWidth) + "x" + std::to_string(maxHeight);
 }
@@ -219,7 +227,12 @@ public:
     void push(Job job) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            jobs_.push_back(std::move(job));
+            // Arquivos do cartão abrem na hora: não esperam os downloads da fila.
+            if (IsRemote(job.url)) {
+                jobs_.push_back(std::move(job));
+            } else {
+                jobs_.push_front(std::move(job));
+            }
         }
         wake_.notify_one();
     }
@@ -272,6 +285,29 @@ private:
         wake_.notify_one();
     }
 
+    // Um servidor que não responde (ex.: DNS que bloqueia a Nintendo) prenderia as duas
+    // threads em tentativas: depois de três falhas seguidas ele descansa um minuto.
+    bool hostPaused(const std::string& url) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = hosts_.find(HostOf(url));
+        return it != hosts_.end() && std::chrono::steady_clock::now() < it->second.pausedUntil;
+    }
+
+    void hostResult(const std::string& url, bool ok, const std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const std::string host = HostOf(url);
+        if (ok) {
+            hosts_.erase(host);
+            return;
+        }
+        HostState& state = hosts_[host];
+        if (++state.failures >= 3) {
+            state.failures = 0;
+            state.pausedUntil = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+            diag::Step("imagens: " + host + " não responde, pausa de 1 min (" + error + ")");
+        }
+    }
+
     // Uma vez por execução: remove os originais grandes do formato anterior (*.img).
     void cleanupLegacyCache() {
         if (DIR* dir = opendir(kImageCacheDir)) {
@@ -315,8 +351,7 @@ private:
                 continue;
             }
             // Caminho local (ex.: ícone extraído do jogo instalado): decodifica direto.
-            const bool isLocal = job.url.rfind("http://", 0) != 0 && job.url.rfind("https://", 0) != 0;
-            if (isLocal) {
+            if (!IsRemote(job.url)) {
                 auto decoded = DecodeAndFit(job.url, job.maxWidth, job.maxHeight);
                 if (decoded) {
                     MemoryCache::instance().put(MemoryKey(job.url, job.maxWidth, job.maxHeight), decoded);
@@ -347,6 +382,9 @@ private:
                 if (trace) {
                     diag::Step("imagem " + std::to_string(traceId) + ": baixando " + job.url);
                 }
+                if (hostPaused(job.url)) {
+                    continue;
+                }
                 const std::string original = CachePathFor(job.url);
                 const std::string partial = original + ".part";
                 std::size_t bytes = 0;
@@ -363,9 +401,11 @@ private:
                         diag::Step("imagem " + std::to_string(traceId) + ": falhou: " + error);
                     }
                     std::remove(partial.c_str());
+                    hostResult(job.url, false, error);
                     failed(job);
                     continue;
                 }
+                hostResult(job.url, true, error);
                 decoded = DecodeAndFit(original, job.maxWidth, job.maxHeight);
                 std::remove(original.c_str());  // só a versão reduzida fica no cartão
                 if (!decoded) {
@@ -395,6 +435,11 @@ private:
     bool stopping_ = false;
     std::atomic<bool> cleanupClaimed_{false};
     std::unordered_map<std::string, int> failures_;
+    struct HostState {
+        int failures = 0;  // seguidas
+        std::chrono::steady_clock::time_point pausedUntil{};
+    };
+    std::unordered_map<std::string, HostState> hosts_;
     std::atomic<bool> cancel_{false};
     static constexpr std::size_t kStripes = 16;
     std::mutex stripes_[kStripes];

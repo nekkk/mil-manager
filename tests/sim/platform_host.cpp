@@ -3,9 +3,11 @@
 // MIL_SIM_INSTALLED: [{"titleId":"0100...","name":"...","version":0,"buildId":""}].
 #include "mil/platform.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 #include "picojson.h"
 
@@ -72,6 +74,11 @@ std::vector<InstalledTitle> LoadInstalledTitles(const AppConfig&, const CatalogI
 }
 
 bool TryResolveInstalledTitleBuildId(InstalledTitle& title, bool, std::string& note) {
+    // MIL_SIM_BUILD_ID: build "descoberto" para qualquer jogo, depois de uma espera como a da rede.
+    if (const char* found = std::getenv("MIL_SIM_BUILD_ID"); found && title.buildIdHex.empty()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        title.buildIdHex = found;
+    }
     note = title.buildIdHex.empty() ? "Simulador: build id desconhecido." : "";
     return !title.buildIdHex.empty();
 }

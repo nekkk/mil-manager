@@ -404,10 +404,11 @@ void ArtView::show(const std::string& preview, const std::string& full, bool ico
 
 void ArtView::innerSetImage(int newTexture) {
     brls::Image::innerSetImage(newTexture);
+    loaded_ = url();
+    shownIsIcon_ = icon_ && loaded_ == preview_;
     if (stale_) {
         loadedAt_ = brls::getCPUTimeUsec();
         stale_ = false;
-        shownIsIcon_ = icon_;
     }
 }
 
@@ -417,7 +418,7 @@ void ArtView::draw(NVGcontext* vg, float x, float y, float width, float height, 
     if (step_ == 0 && now - changedAt_ > 160000) {
         const std::string& first = preview_.empty() ? full_ : preview_;
         step_ = (preview_.empty() || full_.empty() || full_ == preview_) ? 2 : 1;
-        if (texture != 0 && !first.empty() && url() == first) {
+        if (texture != 0 && !first.empty() && loaded_ == first && url() == first) {
             stale_ = false;  // voltou para a que já está na tela
         } else {
             setUrl(first, 960, 540);
@@ -465,6 +466,53 @@ void ArtView::draw(NVGcontext* vg, float x, float y, float width, float height, 
     paint.innerColor.a *= alpha;
     nvgFillPaint(vg, a(paint));
     nvgFill(vg);
+}
+
+// ------------------------------------------------------------ Lâmpada do topo
+namespace {
+
+struct Activity {
+    std::size_t count = 0;  // na fila, baixando ou instalando
+    float progress = 0;     // de todos juntos, 0 a 1
+};
+
+Activity ActiveDownloads() {
+    Activity activity;
+    float done = 0;
+    for (const DownloadItem& item : DownloadManager::instance().snapshot()) {
+        if (item.state == DownloadState::Installing) {
+            done += 1;
+            ++activity.count;
+        } else if (item.state == DownloadState::Queued || item.state == DownloadState::Downloading) {
+            done += item.totalBytes > 0 ? static_cast<float>(item.downloadedBytes) / item.totalBytes : 0.0f;
+            ++activity.count;
+        }
+    }
+    activity.progress = activity.count > 0 ? done / activity.count : 0.0f;
+    return activity;
+}
+
+}  // namespace
+
+StatusLamp::StatusLamp(float height) : brls::Box(brls::Axis::ROW) {
+    setShrink(0);
+    lamp_ = new LampView(height);
+    addView(lamp_);
+    // O toque é na caixa: uma vista simples só o recebe se puder ter o foco.
+    addGestureRecognizer(new brls::TapGestureRecognizer([](brls::TapGestureStatus status, brls::Sound*) {
+        if (status.state == brls::GestureState::END) {
+            theme::Toggle();
+        }
+    }));
+    refresh();
+    listener_ = DownloadManager::instance().addListener([this]() { refresh(); });
+}
+
+StatusLamp::~StatusLamp() { DownloadManager::instance().removeListener(listener_); }
+
+void StatusLamp::refresh() {
+    const Activity activity = ActiveDownloads();
+    lamp_->setLevel(activity.count > 0 ? std::max(0.04f, activity.progress) : 1.0f);
 }
 
 // -------------------------------------------------------------- Barra inferior
@@ -619,24 +667,8 @@ private:
 HubBottomBar::HubBottomBar() : brls::Box(brls::Axis::ROW) {
     setHeight(kBarHeight);
     setShrink(0);
-    setPadding(0, 24, 0, 0);
+    setPadding(0, 24, 0, 30);
     setAlignItems(brls::AlignItems::CENTER);
-
-    // O toque é na caixa em volta: ela vai até o canto da tela.
-    auto* corner = new brls::Box(brls::Axis::ROW);
-    corner->setAlignItems(brls::AlignItems::CENTER);
-    corner->setHeight(kBarHeight);
-    corner->setPadding(0, 18, 0, 24);
-    corner->setShrink(0);
-    lamp_ = new LampView(50);
-    corner->addView(lamp_);
-    corner->addGestureRecognizer(new brls::TapGestureRecognizer([this](brls::TapGestureStatus status, brls::Sound*) {
-        if (status.state == brls::GestureState::END) {
-            theme::Toggle();
-            refreshLamp();
-        }
-    }));
-    addView(corner);
 
     auto* storage = new brls::Box(brls::Axis::COLUMN);
     storage->setShrink(0);
@@ -665,8 +697,15 @@ HubBottomBar::HubBottomBar() : brls::Box(brls::Axis::ROW) {
     addView(new brls::Hints());
 
     refreshStorage();
-    refreshLamp();
-    listener_ = DownloadManager::instance().addListener([this]() { refreshLamp(); });
+    activeCount_ = ActiveDownloads().count;
+    listener_ = DownloadManager::instance().addListener([this]() {
+        // Espaço livre: só quando a fila muda, não a cada progresso.
+        const std::size_t active = ActiveDownloads().count;
+        if (active != activeCount_) {
+            activeCount_ = active;
+            refreshStorage();
+        }
+    });
 }
 
 HubBottomBar::~HubBottomBar() { DownloadManager::instance().removeListener(listener_); }
@@ -691,28 +730,6 @@ void HubBottomBar::refreshStorage() {
     };
     set(sd_, FreeSpaceLabel());
     set(nand_, NandFreeSpaceLabel());
-}
-
-void HubBottomBar::refreshLamp() {
-    float done = 0;
-    float total = 0;
-    for (const DownloadItem& item : DownloadManager::instance().snapshot()) {
-        if (item.state == DownloadState::Installing) {
-            done += 1;
-            total += 1;
-        } else if (item.state == DownloadState::Queued || item.state == DownloadState::Downloading) {
-            done += item.totalBytes > 0 ? static_cast<float>(item.downloadedBytes) / item.totalBytes : 0.0f;
-            total += 1;
-        }
-    }
-    // Sem downloads, acesa no tema claro e apagada no escuro.
-    lamp_->setLevel(total > 0 ? std::max(0.04f, done / total) : theme::IsDark() ? 0.0f : 1.0f);
-    // Espaço livre: só quando a fila muda, não a cada progresso.
-    const std::size_t active = static_cast<std::size_t>(total);
-    if (active != activeCount_) {
-        activeCount_ = active;
-        refreshStorage();
-    }
 }
 
 }  // namespace hub
