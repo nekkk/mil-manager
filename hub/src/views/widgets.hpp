@@ -6,76 +6,84 @@
 
 #include <borealis.hpp>
 
-#include "app/remote_image.hpp"
 #include "mil/models.hpp"
+#include "views/comic.hpp"
 
 namespace hub {
 
-// Paleta da interface (tema escuro inspirado no visual de "loja").
-namespace palette {
-inline NVGcolor background() { return nvgRGB(14, 17, 22); }
-inline NVGcolor surface() { return nvgRGBA(255, 255, 255, 14); }
-inline NVGcolor surfaceStrong() { return nvgRGBA(255, 255, 255, 26); }
-inline NVGcolor border() { return nvgRGBA(255, 255, 255, 30); }
-inline NVGcolor text() { return nvgRGB(240, 242, 245); }
-inline NVGcolor muted() { return nvgRGB(160, 168, 178); }
-inline NVGcolor accent() { return nvgRGB(213, 180, 93); }  // dourado M.I.L.
-inline NVGcolor accentText() { return nvgRGB(24, 20, 10); }
-inline NVGcolor ok() { return nvgRGB(109, 187, 123); }
-inline NVGcolor danger() { return nvgRGB(220, 96, 96); }
-}  // namespace palette
+// Etiqueta pequena inclinada ("Tradução", "Instalado"...).
+SlantBox* MakeChip(const std::string& text, Role background, Role foreground);
 
-// Degradê (vertical ou horizontal) desenhado por cima de imagens.
-class Gradient : public brls::View {
-public:
-    Gradient(NVGcolor from, NVGcolor to, bool horizontal);
-    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
-              brls::FrameContext* ctx) override;
-
-private:
-    NVGcolor from_;
-    NVGcolor to_;
-    bool horizontal_;
-};
-
-brls::Label* MakeLabel(const std::string& text, float size, NVGcolor color, bool wrap = false);
-
-// Etiqueta pequena arredondada ("Tradução", "Instalado"...).
-brls::Box* MakeChip(const std::string& text, NVGcolor background, NVGcolor foreground);
-
-// Botão em pílula; primary = dourado, senão translúcido.
-class PillButton : public brls::Box {
+// Botão inclinado; primary = vermelho, senão neutro. Em foco fica amarelo.
+class PillButton : public SlantBox {
 public:
     PillButton(const std::string& text, bool primary, std::function<void()> onClick);
     void setText(const std::string& text);
     void setPrimary(bool primary);
+    void onFocusGained() override;
+    void onFocusLost() override;
 
 private:
-    brls::Label* label_;
+    void repaint();
+    ThemedLabel* label_;
+    bool primary_ = false;
 };
 
-// Card de entrada com capa, degradê e textos sobrepostos.
-class EntryCard : public brls::Box {
+// Texto grande que cresce sobre uma faixa colorida ao receber o foco. Base do menu
+// e das listas de jogos: uma única view por linha, sem imagem.
+class BandItem : public brls::View {
 public:
-    EntryCard(const mil::CatalogEntry& entry, float width, float height);
-    static std::string Subtitle(const mil::CatalogEntry& entry);
+    struct Look {
+        float height;
+        float textX;
+        float size;
+        float focusSize;
+        float bandHeight;
+        float bandWidth;
+        Role band;
+        Role bandText;
+    };
+    BandItem(const std::string& text, const Look& look, std::function<void()> onClick);
+    void setBadge(const std::string& badge) { badge_ = badge; }
+    void setMark(bool mark) { mark_ = mark; }  // sinal de "instalado"
+    void setOnFocus(std::function<void()> onFocus) { onFocus_ = std::move(onFocus); }
+    void onFocusGained() override;
+    void onFocusLost() override;
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override;
 
 private:
-    std::string entryId_;
+    const std::string& fit(NVGcontext* vg, float maxWidth);
+    std::string text_;
+    std::string fitted_;
+    float fittedWidth_ = -1;
+    std::string badge_;
+    bool mark_ = false;
+    Look look_;
+    std::function<void()> onFocus_;
+    brls::Animatable focusAmount_ = 0.0f;
 };
 
-// Card compacto com ícone quadrado (trapaças/saves): ícones são leves e, para
-// jogos instalados, vêm do próprio console, sem rede.
-class IconCard : public brls::Box {
+// Miniatura inclinada das fileiras da tela inicial.
+class ThumbCard : public SlantImage {
 public:
-    static constexpr float kWidth = 180;
-    static constexpr float kHeight = 236;
-    explicit IconCard(const mil::CatalogEntry& entry);
+    static constexpr float kWidth = 192;
+    static constexpr float kHeight = 108;
+    ThumbCard(const mil::CatalogEntry& entry, std::function<void()> onFocus);
+    void onFocusGained() override;
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override;
+
+private:
+    std::function<void()> onFocus_;
+    bool installed_;
 };
 
-// Linha com título e cards rolando na horizontal.
-brls::Box* MakeCarouselRow(const std::string& title, const std::vector<const mil::CatalogEntry*>& entries,
-                           float cardWidth, float cardHeight);
+// Mostra a arte de uma entrada; trapaças e saves só têm ícone.
+void ShowEntryArt(ArtView* art, const mil::CatalogEntry& entry);
+
+// "Tradução  •  v1.0  •  8,2 MB"
+std::string EntrySubtitle(const mil::CatalogEntry& entry);
 
 // Rótulos de seção/tipo em português.
 std::string SectionName(mil::ContentSection section);

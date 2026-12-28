@@ -8,7 +8,10 @@
 
 namespace hub {
 
+class DownloadStage;
 class PillButton;
+class SlantBox;
+class ThemedLabel;
 
 class DetailsActivity : public brls::Activity {
 public:
@@ -27,9 +30,9 @@ private:
     std::string entryId_;
     std::size_t listener_ = 0;
     PillButton* actionButton_ = nullptr;
-    brls::Label* statusLabel_ = nullptr;
-    brls::Box* progressFill_ = nullptr;
-    brls::Box* progressTrack_ = nullptr;
+    ThemedLabel* statusLabel_ = nullptr;
+    DownloadStage* stage_ = nullptr;  // lâmpada enchendo de luz, sobre a arte
+    SlantBox* panel_ = nullptr;       // dados do pacote
 };
 
 }  // namespace hub

@@ -7,9 +7,21 @@
 #include <borealis.hpp>
 #include <map>
 
+namespace mil {
+struct CatalogEntry;
+}
+
 namespace hub {
 
 struct DownloadItem;
+class ArtView;
+class BandItem;
+class FocusAnchor;
+class HubBottomBar;
+class LampView;
+class SlantBox;
+class ThemedLabel;
+class TitleLabel;
 
 // Owned ("Possuídos"): só itens de jogos que estão no console.
 enum class SortMode { Recent, Oldest, AZ, ZA, Installed, Owned };
@@ -28,9 +40,13 @@ public:
     void openSearch();
 
 private:
-    brls::Box* buildTopBar();
+    using Entries = std::vector<const mil::CatalogEntry*>;
     brls::View* buildHome();
-    brls::View* buildGrid(const std::string& title, const std::vector<const void*>& entries, bool sortable = false);
+    // Página de lista: nomes à esquerda, arte e resumo do item em foco à direita.
+    brls::View* buildList(const std::string& title, const std::string& hint, const Entries& entries, brls::View* sortBar,
+                          const std::string& emptyText);
+    brls::Box* buildPreview(float left, float width);
+    void showPreview(const mil::CatalogEntry& entry, const std::string& label);
     brls::View* buildSortBar(bool withDates);
     SortMode sortFor(Page page) const;
     std::map<Page, SortMode> sort_;
@@ -40,18 +56,29 @@ private:
     void startForwarderInstall(bool updating);
     void startForwarderUninstall();
     brls::View* buildMessage(const std::string& title, const std::string& text);
-    void refreshTopBar();
+    void refreshStatus();
     void refreshDownloadsPage();
     void cyclePage(int delta);
 
     brls::Box* root_ = nullptr;
     brls::Box* content_ = nullptr;
-    std::vector<std::pair<Page, brls::Box*>> tabs_;
-    brls::Label* nandLabel_ = nullptr;
-    std::size_t lastActiveCount_ = 0;
-    bool storageDirty_ = true;
-    brls::Label* spaceLabel_ = nullptr;
-    brls::Label* downloadsBadge_ = nullptr;
+    HubBottomBar* bar_ = nullptr;
+    FocusAnchor* anchor_ = nullptr;  // recebe o foco enquanto a página é trocada
+    std::map<Page, BandItem*> menu_;  // só existe na tela inicial
+    // Item em foco, mostrado no lado direito.
+    struct Preview {
+        ArtView* art = nullptr;
+        ThemedLabel* label = nullptr;
+        TitleLabel* title = nullptr;
+        ThemedLabel* fullName = nullptr;  // nas listas, nomes que não cabem na linha
+        ThemedLabel* intro = nullptr;
+        ThemedLabel* meta = nullptr;
+        SlantBox* installed = nullptr;
+        std::string entryId;
+    };
+    Preview preview_;
+    LampView* downloadsLamp_ = nullptr;
+    TitleLabel* downloadsPercent_ = nullptr;
     Page page_ = Page::Home;
     std::string searchQuery_;
     bool loaded_ = false;
@@ -64,14 +91,16 @@ private:
     struct DownloadRow {
         std::uint64_t id = 0;
         brls::Box* row = nullptr;
-        brls::Label* status = nullptr;
-        brls::Box* track = nullptr;
-        brls::Box* fill = nullptr;
+        ThemedLabel* status = nullptr;
+        SlantBox* track = nullptr;
+        SlantBox* fill = nullptr;
     };
     std::vector<DownloadRow> downloadRows_;
     bool downloadsDirty_ = false;
     bool isTopActivity() const;
-    void clearContent(Page target);
+    void clearContent();
+    void showPageSoon(Page page);
+    void registerBack(brls::View* view);
     void cycleSort(int delta);
     void retryDownloadsRefresh();
     void rebuildDownloadRows(const std::vector<DownloadItem>& items);

@@ -17,6 +17,7 @@
 #include "app/updater.hpp"
 
 #include "views/main_activity.hpp"
+#include "views/theme.hpp"
 
 #if defined(__SWITCH__)
 extern "C" void hubRequestExitToHome(void);
@@ -120,7 +121,7 @@ int main(int argc, char* argv[]) {
     }
     hub::diag::Step("borealis ok");
     brls::Application::createWindow("MIL Hub");
-    brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
+    hub::theme::Init();  // segue o tema do console (ou a escolha guardada)
     brls::Application::setGlobalQuit(true);
 
     brls::Application::pushActivity(new hub::MainActivity());

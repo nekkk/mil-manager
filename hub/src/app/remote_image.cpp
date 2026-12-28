@@ -202,7 +202,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t kBudgetBytes = 48u * 1024u * 1024u;  // ~150 cards
+    static constexpr std::size_t kBudgetBytes = 24u * 1024u * 1024u;  // miniaturas e as últimas artes grandes
     std::mutex mutex_;
     std::list<std::pair<std::string, std::shared_ptr<Decoded>>> order_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::shared_ptr<Decoded>>>::iterator> index_;
@@ -450,8 +450,7 @@ void RemoteImage::setUrl(const std::string& url, int maxWidth, int maxHeight) {
     requested_ = false;  // pedido só quando aparecer na tela (ver draw)
 }
 
-void RemoteImage::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
-                       brls::FrameContext* ctx) {
+void RemoteImage::prepare(NVGcontext* vg, float x, float y, float width, float height) {
     if (readyDecoded_ && TakeUploadBudget()) {
         auto decoded = std::static_pointer_cast<Decoded>(readyDecoded_);
         readyDecoded_.reset();
@@ -480,6 +479,11 @@ void RemoteImage::draw(NVGcontext* vg, float x, float y, float width, float heig
             ImageQueue::instance().push(std::move(job));
         }
     }
+}
+
+void RemoteImage::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+                       brls::FrameContext* ctx) {
+    prepare(vg, x, y, width, height);
     brls::Image::draw(vg, x, y, width, height, style, ctx);
 }
 

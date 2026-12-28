@@ -81,8 +81,45 @@ const std::vector<std::pair<Page, std::string>> kTabs = {
     {Page::About, "Sobre"},
 };
 
-constexpr float kCardWidth = 352;
-constexpr float kCardHeight = 198;
+constexpr float kAboutWidth = 720;
+constexpr float kMenuPanel = 574;      // painel do menu inicial, no alto
+constexpr float kListPanel = 700;      // painel das listas
+constexpr float kDownloadsPanel = 470; // painel vermelho dos downloads
+
+std::string Digits(std::size_t value) { return std::to_string(value); }
+
+brls::Box* Absolute(brls::Box* box, float left, float top, float width) {
+    box->setPositionType(brls::PositionType::ABSOLUTE);
+    box->setPositionLeft(left);
+    box->setPositionTop(top);
+    if (width > 0) {
+        box->setWidth(width);
+    }
+    return box;
+}
+
+brls::Box* MakePage() {
+    auto* page = new brls::Box(brls::Axis::ROW);
+    page->setGrow(1);
+    return page;
+}
+
+brls::Box* MakeHeading(const std::string& title, int count) {
+    auto* row = new brls::Box(brls::Axis::ROW);
+    row->setAlignItems(brls::AlignItems::CENTER);
+    auto* lamp = new LampView(76);
+    lamp->setMarginRight(20);
+    row->addView(lamp);
+    auto* text = MakeTitle(title, 42, palette::text);
+    text->setShrink(1);
+    row->addView(text);
+    if (count >= 0) {
+        auto* badge = MakeChip(Digits(static_cast<std::size_t>(count)), palette::red, palette::white);
+        badge->setMarginLeft(16);
+        row->addView(badge);
+    }
+    return row;
+}
 
 brls::ScrollingFrame* MakeVerticalScroller(brls::View* content) {
     auto* scroller = new brls::ScrollingFrame();
@@ -91,6 +128,57 @@ brls::ScrollingFrame* MakeVerticalScroller(brls::View* content) {
     scroller->setContentView(content);
     return scroller;
 }
+
+// Fundo da tela, na cor do tema.
+class Backdrop : public brls::Box {
+public:
+    Backdrop() : brls::Box(brls::Axis::COLUMN) {}
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override {
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillColor(vg, a(palette::background()));
+        nvgFill(vg);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+};
+
+// Opção de ordenação: a escolhida fica amarela, a em foco vermelha.
+class SortButton : public SlantBox {
+public:
+    SortButton(const std::string& text, bool selected, std::function<void()> onClick)
+        : SlantBox(brls::Axis::ROW, palette::clear), selected_(selected) {
+        setHeight(42);
+        setPadding(0, 15, 0, 15);
+        setAlignItems(brls::AlignItems::CENTER);
+        setShrink(0);
+        setFocusable(true);
+        label_ = MakeLabel(text, 19, palette::text);
+        addView(label_);
+        registerClickAction([onClick](brls::View*) {
+            onClick();
+            return true;
+        });
+        addGestureRecognizer(new brls::TapGestureRecognizer(this));
+        repaint();
+    }
+    void onFocusGained() override {
+        SlantBox::onFocusGained();
+        repaint();
+    }
+    void onFocusLost() override {
+        SlantBox::onFocusLost();
+        repaint();
+    }
+
+private:
+    void repaint() {
+        setBackground(isFocused() ? palette::red : selected_ ? palette::yellow : palette::clear);
+        label_->setRole(isFocused() ? palette::white : selected_ ? palette::black : palette::text);
+    }
+    ThemedLabel* label_;
+    bool selected_;
+};
 
 // Rolagem que devolve o foco ao cabeçalho fixo: o ScrollingFrame do borealis
 // prende o foco na primeira linha ao apertar para cima no topo do conteúdo.
@@ -104,22 +192,6 @@ public:
         return brls::ScrollingFrame::getParentNavigationDecision(from, newFocus, direction);
     }
 };
-
-// Página com cabeçalho fixo (título, ordenação) e o restante rolando por baixo.
-brls::View* MakeStickyPage(brls::Box* header, brls::Box* body) {
-    auto* page = new brls::Box(brls::Axis::COLUMN);
-    page->setGrow(1);
-    header->setPadding(10, 40, 4, 40);
-    header->setShrink(0);
-    page->addView(header);
-    body->setPadding(8, 40, 30, 40);
-    auto* scroller = new StickyScroller();
-    scroller->setGrow(1);
-    scroller->setScrollingIndicatorVisible(false);
-    scroller->setContentView(body);
-    page->addView(scroller);
-    return page;
-}
 
 std::string StateLabel(const DownloadItem& item) {
     switch (item.state) {
@@ -144,6 +216,21 @@ std::string StateLabel(const DownloadItem& item) {
 
 }  // namespace
 
+// Guarda o foco enquanto a página é trocada: o borealis continua desenhando a vista
+// em foco, que não pode ser apagada. Fora disso, os direcionais não chegam nela.
+class FocusAnchor : public brls::Box {
+public:
+    FocusAnchor() {
+        setPositionType(brls::PositionType::ABSOLUTE);
+        setWidth(1);
+        setHeight(1);
+        setFocusable(true);
+        setHideHighlight(true);
+    }
+    brls::View* getDefaultFocus() override { return armed ? this : nullptr; }
+    bool armed = true;
+};
+
 MainActivity::~MainActivity() {
     *alive_ = false;
     if (downloadsListener_ != 0) {
@@ -152,23 +239,23 @@ MainActivity::~MainActivity() {
 }
 
 brls::View* MainActivity::createContentView() {
-    root_ = new brls::Box(brls::Axis::COLUMN);
+    root_ = new Backdrop();
     root_->setWidth(brls::View::AUTO);
-    root_->setBackgroundColor(palette::background());
-    root_->addView(buildTopBar());
+    anchor_ = new FocusAnchor();
+    root_->addView(anchor_);
 
     content_ = new brls::Box(brls::Axis::COLUMN);
     content_->setGrow(1);
     root_->addView(content_);
 
-    auto* bottom = new brls::BottomBar();
-    root_->addView(bottom);
+    bar_ = new HubBottomBar();
+    root_->addView(bar_);
 
-    root_->registerAction("Aba anterior", brls::BUTTON_LB, [this](brls::View*) {
+    root_->registerAction("Anterior", brls::BUTTON_LB, [this](brls::View*) {
         cyclePage(-1);
         return true;
     });
-    root_->registerAction("Próxima aba", brls::BUTTON_RB, [this](brls::View*) {
+    root_->registerAction("Próxima", brls::BUTTON_RB, [this](brls::View*) {
         cyclePage(1);
         return true;
     });
@@ -188,13 +275,19 @@ brls::View* MainActivity::createContentView() {
         showPage(Page::Downloads);
         return true;
     });
+    registerBack(anchor_);
+    // Mesma função da lâmpada, para o modo dock (sem toque).
+    root_->registerAction("Tema", brls::BUTTON_RSB, [](brls::View*) {
+        theme::Toggle();
+        return true;
+    }, true);
     return root_;
 }
 
 void MainActivity::onContentAvailable() {
     content_->addView(buildMessage("Carregando catálogo...", "Buscando as traduções mais recentes."));
     downloadsListener_ = DownloadManager::instance().addListener([this]() {
-        refreshTopBar();
+        refreshStatus();
         if (page_ == Page::Downloads) {
             refreshDownloadsPage();
         }
@@ -203,7 +296,7 @@ void MainActivity::onContentAvailable() {
         diag::Step(ok ? "catálogo pronto; montando a tela inicial" : "catálogo indisponível: " + message);
         loaded_ = ok;
         if (!ok) {
-            clearContent(Page::Home);
+            clearContent();
             content_->addView(buildMessage("Não foi possível carregar o catálogo", message));
             return;
         }
@@ -249,91 +342,14 @@ void MainActivity::onContentAvailable() {
             updater::CheckAsync([](const updater::UpdateInfo& info) { OfferUpdate(info); });
         }
     });
-    refreshTopBar();
+    refreshStatus();
 }
 
-brls::Box* MainActivity::buildTopBar() {
-    auto* bar = new brls::Box(brls::Axis::ROW);
-    bar->setHeight(78);
-    bar->setPadding(0, 40, 0, 40);
-    bar->setAlignItems(brls::AlignItems::CENTER);
-
-    auto* logo = new brls::Box(brls::Axis::ROW);
-    logo->setAlignItems(brls::AlignItems::CENTER);
-    logo->setMarginRight(20);
-    logo->setShrink(0);
-    auto* mark = MakeLabel("MIL", 26, palette::accent());
-    mark->setShrink(0);
-    logo->addView(mark);
-    auto* hubWord = MakeLabel(" Hub", 26, palette::text());
-    hubWord->setShrink(0);
-    logo->addView(hubWord);
-    bar->addView(logo);
-
-    for (const auto& [page, title] : kTabs) {
-        auto* tab = new brls::Box(brls::Axis::ROW);
-        tab->setPadding(8, 13, 8, 13);
-        tab->setMarginRight(4);
-        tab->setCornerRadius(10);
-        tab->setHighlightCornerRadius(10);
-        tab->setFocusable(true);
-        tab->setShrink(0);
-        auto* tabLabel = MakeLabel(title, 17, palette::text());
-        tabLabel->setShrink(0);
-        tab->addView(tabLabel);
-        if (page == Page::Downloads) {
-            downloadsBadge_ = tabLabel;  // mostra a contagem de downloads ativos
-        }
-        const Page target = page;
-        tab->registerClickAction([this, target](brls::View*) {
-            showPage(target);
-            return true;
-        });
-        tab->addGestureRecognizer(new brls::TapGestureRecognizer(tab));
-        bar->addView(tab);
-        tabs_.emplace_back(page, tab);
-    }
-
-    auto* spacer = new brls::Box();
-    spacer->setGrow(1);
-    bar->addView(spacer);
-
-    // Espaço livre no canto direito (o botão "Buscar" saiu; a busca segue no Y).
-    auto* storage = new brls::Box(brls::Axis::COLUMN);
-    storage->setAlignItems(brls::AlignItems::FLEX_END);
-    spaceLabel_ = MakeLabel("", 13, palette::muted());
-    nandLabel_ = MakeLabel("", 13, palette::muted());
-    nandLabel_->setMarginTop(2);
-    storage->addView(spaceLabel_);
-    storage->addView(nandLabel_);
-    bar->addView(storage);
-
-    return bar;
-}
-
-void MainActivity::refreshTopBar() {
+void MainActivity::refreshStatus() {
     const std::size_t active = DownloadManager::instance().activeCount();
-    // Espaço livre: só ao trocar de página ou quando a fila muda (não a cada progresso).
-    if (active != lastActiveCount_ || storageDirty_) {
-        storageDirty_ = false;
-        lastActiveCount_ = active;
-        if (spaceLabel_) {
-            spaceLabel_->setText(FreeSpaceLabel());
-        }
-        if (nandLabel_) {
-            const std::string nand = NandFreeSpaceLabel();
-            nandLabel_->setText(nand);
-            nandLabel_->setVisibility(nand.empty() ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
-        }
-    }
-    if (downloadsBadge_) {
-        downloadsBadge_->setText(active > 0 ? "Downloads (" + std::to_string(active) + ")" : "Downloads");
-        downloadsBadge_->setTextColor(active > 0 ? palette::accent() : palette::text());
-    }
-    for (auto& [page, tab] : tabs_) {
-        tab->setBackgroundColor(page == page_ ? palette::surfaceStrong() : nvgRGBA(0, 0, 0, 0));
-        tab->setLineBottom(page == page_ ? 3 : 0);
-        tab->setLineColor(palette::accent());
+    auto item = menu_.find(Page::Downloads);
+    if (item != menu_.end()) {
+        item->second->setBadge(active > 0 ? Digits(active) : "");
     }
 }
 
@@ -348,27 +364,21 @@ void MainActivity::cyclePage(int delta) {
     showPage(kTabs[index].first);
 }
 
-void MainActivity::clearContent(Page target) {
+void MainActivity::clearContent() {
     // O foco não pode ficar numa vista que vai ser apagada: o borealis continua
     // desenhando o destaque dela (travava ao abrir Trapaças/Saves, cuja tela de
     // "Carregando..." não tem nada focável para receber o foco).
-    brls::View* focus = brls::Application::getCurrentFocus();
-    bool inside = false;
-    for (brls::View* v = focus; v; v = v->hasParent() ? v->getParent() : nullptr) {
+    for (brls::View* v = brls::Application::getCurrentFocus(); v; v = v->hasParent() ? v->getParent() : nullptr) {
         if (v == content_) {
-            inside = true;
+            anchor_->armed = true;
+            brls::Application::giveFocus(anchor_);
             break;
         }
     }
-    if (inside) {
-        brls::View* safe = nullptr;
-        for (auto& [page, tab] : tabs_) {
-            if (page == target || (!safe && page == Page::Home)) {
-                safe = tab;
-            }
-        }
-        brls::Application::giveFocus(safe ? safe : root_);
-    }
+    menu_.clear();
+    preview_ = {};
+    downloadsLamp_ = nullptr;
+    downloadsPercent_ = nullptr;
     content_->clearViews();
 }
 
@@ -411,7 +421,8 @@ void MainActivity::showPage(Page page) {
         });
         return;
     }
-    clearContent(page);
+    const Page previous = page_;
+    clearContent();
     page_ = page;
     downloadsList_ = nullptr;
     clearButton_ = nullptr;
@@ -421,27 +432,31 @@ void MainActivity::showPage(Page page) {
     // (conteúdo já limpo em clearContent)
     CatalogStore& store = CatalogStore::instance();
     brls::View* view = nullptr;
-    auto toVoid = [](const std::vector<const mil::CatalogEntry*>& entries) {
-        return std::vector<const void*>(entries.begin(), entries.end());
+    const auto emptyText = [this, page]() {
+        const SortMode mode = sortFor(page);
+        return std::string(mode == SortMode::Installed ? "Nada instalado nesta aba."
+                           : mode == SortMode::Owned   ? "Nenhum item para os jogos do seu console."
+                                                       : "Nada encontrado.");
     };
     switch (page) {
         case Page::Home:
             view = buildHome();
             break;
         case Page::Translations:
-            view = buildGrid("Traduções e dublagens",
-                             toVoid(SortEntries(store.bySection(mil::ContentSection::Translations), sortFor(page))), true);
+            view = buildList("Traduções", "", SortEntries(store.bySection(mil::ContentSection::Translations), sortFor(page)),
+                             buildSortBar(true), emptyText());
             break;
         case Page::Mods:
-            view = buildGrid("Modificações", toVoid(SortEntries(store.bySection(mil::ContentSection::ModsTools), sortFor(page))),
-                             true);
+            view = buildList("Modificações", "", SortEntries(store.bySection(mil::ContentSection::ModsTools), sortFor(page)),
+                             buildSortBar(true), emptyText());
             break;
         case Page::Cheats:
         case Page::Saves:
             view = buildExtras(page);
             break;
         case Page::Search:
-            view = buildGrid("Resultados para \"" + searchQuery_ + "\"", toVoid(store.search(searchQuery_)));
+            view = buildList("Busca", "Resultados para \"" + searchQuery_ + "\"", store.search(searchQuery_), nullptr,
+                             "Nada encontrado.");
             if (!store.extrasLoaded() && !store.extrasLoading()) {
                 // Inclui trapaças e saves na busca assim que os índices chegarem.
                 store.loadExtrasAsync([this](bool, const std::string&) {
@@ -458,11 +473,35 @@ void MainActivity::showPage(Page page) {
             view = buildAbout();
             break;
     }
+    if (page != Page::Home) {
+        registerBack(view);
+    }
     content_->addView(view);
-    storageDirty_ = true;
-    refreshTopBar();
+    bar_->refreshStorage();
+    refreshStatus();
     diag::Step("página " + std::to_string(static_cast<int>(page)) + " montada");
-    brls::Application::giveFocus(content_);
+    // De volta ao menu, o foco fica na opção de onde se veio.
+    auto origin = menu_.find(previous);
+    anchor_->armed = false;
+    brls::Application::giveFocus(origin != menu_.end() ? static_cast<brls::View*>(origin->second) : content_);
+    brls::Application::getGlobalHintsUpdateEvent()->fire();
+}
+
+void MainActivity::showPageSoon(Page page) {
+    // Fora do clique: a página, com a vista que recebeu o toque, é apagada.
+    std::shared_ptr<bool> alive = alive_;
+    brls::sync([this, alive, page]() {
+        if (*alive) {
+            showPage(page);
+        }
+    });
+}
+
+void MainActivity::registerBack(brls::View* view) {
+    view->registerAction("Início", brls::BUTTON_B, [this](brls::View*) {
+        showPageSoon(Page::Home);
+        return true;
+    });
 }
 
 void MainActivity::openSearch() {
@@ -477,78 +516,178 @@ void MainActivity::openSearch() {
         "Buscar no catálogo", "Nome do jogo ou Title ID", 64, searchQuery_);
 }
 
+void MainActivity::showPreview(const mil::CatalogEntry& entry, const std::string& label) {
+    if (!preview_.art) {
+        return;
+    }
+    preview_.entryId = entry.id;
+    ShowEntryArt(preview_.art, entry);
+    if (preview_.label) {
+        preview_.label->setText(label);
+    }
+    if (preview_.title) {
+        preview_.title->setTitle(comic::Shorten(entry.name, 34));
+    }
+    preview_.fullName->setText(entry.name);
+    preview_.fullName->setVisibility(!preview_.title && entry.name.size() > 38 ? brls::Visibility::VISIBLE
+                                                                               : brls::Visibility::GONE);
+    const std::string& intro = !entry.introPtBr.empty() ? entry.introPtBr : entry.intro;
+    preview_.intro->setText(comic::Shorten(intro, 125));
+    preview_.intro->setVisibility(intro.empty() ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+    preview_.meta->setText(EntrySubtitle(entry));
+    static_cast<ThemedLabel*>(preview_.installed->getChildren().front())
+        ->setText(entry.section == mil::ContentSection::SaveGames ? "Aplicado" : "Instalado");
+    preview_.installed->setVisibility(CatalogStore::instance().isInstalled(entry) ? brls::Visibility::VISIBLE
+                                                                                  : brls::Visibility::GONE);
+}
+
+// Faixa com o resumo do item em foco e o botão de detalhes.
+brls::Box* MainActivity::buildPreview(float left, float width) {
+    auto* box = new SlantBox(brls::Axis::COLUMN, palette::panel);
+    box->setPadding(16, 44, 16, 48);
+    box->setWidth(width);
+    box->setPositionType(brls::PositionType::ABSOLUTE);
+    box->setPositionLeft(left);
+    preview_.fullName = MakeLabel("", 23, palette::accent, true);
+    preview_.fullName->setMarginBottom(4);
+    box->addView(preview_.fullName);
+    preview_.intro = MakeLabel("", 21, palette::text, true);
+    preview_.intro->setLineHeight(1.25f);
+    preview_.intro->setMarginBottom(12);
+    box->addView(preview_.intro);
+    auto* row = new brls::Box(brls::Axis::ROW);
+    row->setAlignItems(brls::AlignItems::CENTER);
+    auto* details = new PillButton("Ver detalhes", true, [this]() {
+        if (!preview_.entryId.empty()) {
+            OpenDetails(preview_.entryId);
+        }
+    });
+    details->setMarginRight(16);
+    row->addView(details);
+    preview_.installed = MakeChip("Instalado", palette::ok, palette::okText);
+    row->addView(preview_.installed);
+    preview_.meta = MakeLabel("", 19, palette::muted);
+    preview_.meta->setShrink(1);
+    row->addView(preview_.meta);
+    box->addView(row);
+    return box;
+}
+
 brls::View* MainActivity::buildHome() {
     CatalogStore& store = CatalogStore::instance();
-    auto* column = new brls::Box(brls::Axis::COLUMN);
-    column->setPaddingBottom(30);
+    auto* page = MakePage();
+    preview_.art = new ArtView(kMenuPanel - kPageHeight * kSlant, 1280 - kMenuPanel + kPageHeight * kSlant);
+    page->addView(preview_.art);
+    page->addView(new SidePanel(kMenuPanel, false));
 
-    // ---------- Destaque
-    const auto featured = store.featured();
-    if (!featured.empty()) {
-        const mil::CatalogEntry& hero = *featured.front();
-        auto* heroBox = new brls::Box(brls::Axis::COLUMN);
-        heroBox->setMinHeight(330);
-        heroBox->setMarginBottom(22);
-        heroBox->setJustifyContent(brls::JustifyContent::FLEX_END);
-        heroBox->setPadding(0, 40, 26, 40);
-
-        auto* image = new RemoteImage();
-        image->setPositionType(brls::PositionType::ABSOLUTE);
-        image->setPositionTop(0);
-        image->setPositionRight(0);
-        image->setWidth(820);
-        image->setHeight(330);
-        image->setUrl(hero.coverUrl, 820, 330);
-        heroBox->addView(image);
-        for (auto* shade : {new Gradient(palette::background(), nvgRGBA(14, 17, 22, 0), true),
-                            new Gradient(nvgRGBA(14, 17, 22, 0), palette::background(), false)}) {
-            shade->setPositionType(brls::PositionType::ABSOLUTE);
-            shade->setPositionTop(0);
-            shade->setPositionRight(0);
-            shade->setWidth(820);
-            shade->setHeight(330);
-            heroBox->addView(shade);
+    // ---------- Menu
+    auto* left = new brls::Box(brls::Axis::COLUMN);
+    left->setWidth(kMenuPanel + 40);
+    auto* brand = MakeHeading("", -1);
+    static_cast<TitleLabel*>(brand->getChildren().back())->setText("MIL Hub");  // o nome não vai em maiúsculas
+    brand->setMarginLeft(36);
+    brand->setMarginTop(16);
+    brand->setMarginBottom(20);
+    left->addView(brand);
+    for (const auto& [target, title] : kTabs) {
+        if (target == Page::Home) {
+            continue;
         }
-
-        auto* chips = new brls::Box(brls::Axis::ROW);
-        chips->setMarginBottom(10);
-        chips->addView(MakeChip("Destaque", palette::accent(), palette::accentText()));
-        chips->addView(MakeChip(ContentTypeLabel(hero), palette::surfaceStrong(), palette::text()));
-        heroBox->addView(chips);
-        auto* title = MakeLabel(hero.name, 40, palette::text(), true);
-        title->setLineHeight(1.15f);
-        title->setWidth(700);
-        heroBox->addView(title);
-        std::string blurb = !hero.introPtBr.empty() ? hero.introPtBr : hero.intro;
-        auto* intro = MakeLabel(blurb, 17, palette::muted(), true);
-        intro->setWidth(620);
-        intro->setMarginTop(6);
-        intro->setMarginBottom(16);
-        heroBox->addView(intro);
-        auto* buttons = new brls::Box(brls::Axis::ROW);
-        const std::string heroId = hero.id;
-        auto* details = new PillButton("Ver detalhes", true, [heroId]() { OpenDetails(heroId); });
-        buttons->addView(details);
-        heroBox->addView(buttons);
-        column->addView(heroBox);
+        const Page destination = target;
+        auto* item = new BandItem(title, {82, 52, 48, 74, 96, 612, palette::red, palette::white},
+                                  [this, destination]() { showPageSoon(destination); });
+        if (target == Page::Translations) {
+            item->setBadge(Digits(store.bySection(mil::ContentSection::Translations).size()));
+        } else if (target == Page::Mods) {
+            item->setBadge(Digits(store.bySection(mil::ContentSection::ModsTools).size()));
+        }
+        menu_[target] = item;
+        left->addView(item);
     }
+    page->addView(left);
 
-    // ---------- Linhas
-    const auto mine = store.forInstalledGames();
-    if (!mine.empty()) {
-        column->addView(MakeCarouselRow("Para os seus jogos", mine, kCardWidth, kCardHeight));
-    }
-    column->addView(MakeCarouselRow("Novidades", store.recent(12), kCardWidth, kCardHeight));
-    auto translations = store.bySection(mil::ContentSection::Translations);
+    // ---------- Destaque e fileiras
+    auto* right = new brls::Box(brls::Axis::COLUMN);
+    right->setGrow(1);
+    const auto featured = store.featured();
+    auto* hero = new brls::Box(brls::Axis::COLUMN);
+    hero->setAlignItems(brls::AlignItems::FLEX_START);
+    hero->setMarginTop(20);
+    hero->setHeight(430);
+    auto* labelBox = new SlantBox(brls::Axis::ROW, palette::yellow);
+    labelBox->setPadding(3, 18, 4, 18);
+    labelBox->setMarginLeft(86);
+    preview_.label = MakeLabel("Destaque", 20, palette::black);
+    labelBox->addView(preview_.label);
+    hero->addView(labelBox);
+    auto* titleBox = new SlantBox(brls::Axis::ROW, palette::panel);
+    titleBox->setPadding(8, 26, 6, 26);
+    titleBox->setMarginLeft(76);
+    preview_.title = MakeTitle("", 36, palette::text);
+    titleBox->addView(preview_.title);
+    hero->addView(titleBox);
+    auto* info = buildPreview(0, 560);
+    info->setPositionType(brls::PositionType::RELATIVE);
+    info->setMarginLeft(48);
+    hero->addView(info);
+    right->addView(hero);
+
+    auto* rows = new brls::Box(brls::Axis::COLUMN);
+    const auto addRow = [this, rows](const std::string& title, const Entries& entries) {
+        if (entries.empty()) {
+            return;
+        }
+        auto* row = new brls::Box(brls::Axis::COLUMN);
+        row->setHeight(210);
+        row->setAlignItems(brls::AlignItems::STRETCH);
+        auto* tag = new brls::Box(brls::Axis::ROW);
+        tag->setMarginLeft(28);
+        tag->setMarginTop(24);
+        auto* slab = new SlantBox(brls::Axis::ROW, palette::yellow);
+        slab->setPadding(5, 20, 4, 20);
+        slab->addView(MakeTitle(title, 25, palette::black));
+        tag->addView(slab);
+        row->addView(tag);
+        auto* scroller = new brls::HScrollingFrame();
+        scroller->setHeight(ThumbCard::kHeight + 8);
+        scroller->setScrollingIndicatorVisible(false);
+        scroller->setScrollingBehavior(brls::ScrollingBehavior::CENTERED);
+        auto* strip = new brls::Box(brls::Axis::ROW);
+        strip->setPadding(4, 40, 4, 8);
+        for (const auto* entry : entries) {
+            strip->addView(new ThumbCard(*entry, [this, entry, title]() { showPreview(*entry, title); }));
+        }
+        scroller->setContentView(strip);
+        row->addView(scroller);
+        rows->addView(row);
+    };
+    addRow("Para os seus jogos", store.forInstalledGames());
+    addRow("Novidades", store.recent(12));
+    Entries translations = store.bySection(mil::ContentSection::Translations);
     if (translations.size() > 16) {
         translations.resize(16);
     }
-    column->addView(MakeCarouselRow("Traduções", translations, kCardWidth, kCardHeight));
-    const auto mods = store.bySection(mil::ContentSection::ModsTools);
-    if (!mods.empty()) {
-        column->addView(MakeCarouselRow("Modificações", mods, kCardWidth, kCardHeight));
+    addRow("Traduções", translations);
+    addRow("Modificações", store.bySection(mil::ContentSection::ModsTools));
+    auto* scroller = new brls::ScrollingFrame();
+    scroller->setGrow(1);
+    scroller->setScrollingIndicatorVisible(false);
+    scroller->setScrollingBehavior(brls::ScrollingBehavior::CENTERED);  // uma fileira por vez
+    scroller->setContentView(rows);
+    right->addView(scroller);
+    right->setDefaultFocusedIndex(1);
+    page->addView(right);
+
+    if (!featured.empty()) {
+        const mil::CatalogEntry* first = featured.front();
+        showPreview(*first, "Destaque");
+        for (auto& [target, item] : menu_) {
+            item->setOnFocus([this, first]() { showPreview(*first, "Destaque"); });
+        }
+    } else {
+        hero->setVisibility(brls::Visibility::INVISIBLE);
     }
-    return MakeVerticalScroller(column);
+    return page;
 }
 
 SortMode MainActivity::sortFor(Page page) const {
@@ -561,12 +700,15 @@ SortMode MainActivity::sortFor(Page page) const {
 }
 
 brls::View* MainActivity::buildSortBar(bool withDates) {
-    auto* bar = new brls::Box(brls::Axis::ROW);
+    auto* bar = new SlantBox(brls::Axis::ROW, palette::panel);
     bar->setAlignItems(brls::AlignItems::CENTER);
-    bar->setMarginBottom(12);
-    auto* label = MakeLabel("Ordenar:", 15, palette::muted());
-    label->setMarginRight(12);
-    bar->addView(label);
+    bar->setPadding(0, 14, 0, 14);
+    const auto key = [bar](brls::ControllerButton button) {
+        auto* label = MakeLabel(brls::Hint::getKeyIcon(button), 26, palette::text);
+        label->setMargins(0, 6, 0, 6);
+        bar->addView(label);
+    };
+    key(brls::BUTTON_LT);
     struct Option {
         SortMode mode;
         const char* text;
@@ -584,7 +726,7 @@ brls::View* MainActivity::buildSortBar(bool withDates) {
             continue;
         }
         const SortMode mode = option.mode;
-        auto* button = new PillButton(option.text, mode == current, [this, mode]() {
+        auto* button = new SortButton(option.text, mode == current, [this, mode]() {
             sort_[page_] = mode;
             // Fora do clique: a página (e este botão) é recriada.
             std::shared_ptr<bool> alive = alive_;
@@ -601,41 +743,73 @@ brls::View* MainActivity::buildSortBar(bool withDates) {
         if (mode == current) {
             selectedSort_ = button;
         }
-        button->setMarginRight(8);
         bar->addView(button);
     }
+    key(brls::BUTTON_RT);
     return bar;
 }
 
-brls::View* MainActivity::buildGrid(const std::string& title, const std::vector<const void*>& entries, bool sortable) {
-    auto* header = new brls::Box(brls::Axis::COLUMN);
-    auto* heading = MakeLabel(title + "  (" + std::to_string(entries.size()) + ")", 24, palette::text());
-    heading->setMarginBottom(sortable ? 10 : 6);
-    header->addView(heading);
-    if (sortable) {
-        header->addView(buildSortBar(true));
+brls::View* MainActivity::buildList(const std::string& title, const std::string& hint, const Entries& entries,
+                                    brls::View* sortBar, const std::string& emptyText) {
+    auto* page = MakePage();
+    const float artLeft = kListPanel - kPageHeight * kSlant;
+    preview_.art = new ArtView(artLeft, 1280 - artLeft);
+    page->addView(preview_.art);
+    page->addView(new SidePanel(kListPanel, false));
+
+    auto* left = new brls::Box(brls::Axis::COLUMN);
+    left->setWidth(600);
+    auto* heading = MakeHeading(title, static_cast<int>(entries.size()));
+    heading->setMargins(14, 0, 8, 36);
+    left->addView(heading);
+    if (!hint.empty()) {
+        auto* hintLabel = MakeLabel(hint, 18, palette::muted, true);
+        hintLabel->setMargins(0, 0, 8, 42);
+        hintLabel->setWidth(520);
+        left->addView(hintLabel);
     }
-    auto* column = new brls::Box(brls::Axis::COLUMN);
     if (entries.empty()) {
-        const SortMode mode = sortFor(page_);
-        column->addView(MakeLabel(!sortable                     ? "Nada encontrado."
-                                  : mode == SortMode::Installed ? "Nada instalado nesta aba."
-                                  : mode == SortMode::Owned     ? "Nenhum item para os jogos do seu console."
-                                                                : "Nada encontrado.",
-                                  18, palette::muted()));
-        return MakeStickyPage(header, column);
-    }
-    constexpr int kPerRow = 3;
-    brls::Box* row = nullptr;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        if (i % kPerRow == 0) {
-            row = new brls::Box(brls::Axis::ROW);
-            row->setMarginBottom(18);
-            column->addView(row);
+        auto* empty = MakeLabel(emptyText, 21, palette::muted, true);
+        empty->setMargins(16, 0, 0, 42);
+        empty->setWidth(500);
+        left->addView(empty);
+    } else {
+        auto* list = new brls::Box(brls::Axis::COLUMN);
+        list->setPadding(12, 0, 24, 0);
+        for (const auto* entry : entries) {
+            const std::string id = entry->id;
+            auto* row = new BandItem(entry->name, {54, 42, 28, 35, 70, 590, palette::yellow, palette::black},
+                                     [id]() { OpenDetails(id); });
+            row->setMark(CatalogStore::instance().isInstalled(*entry));
+            row->setOnFocus([this, entry]() { showPreview(*entry, ""); });
+            list->addView(row);
         }
-        row->addView(new EntryCard(*static_cast<const mil::CatalogEntry*>(entries[i]), kCardWidth + 22, kCardHeight + 12));
+        auto* scroller = new brls::ScrollingFrame();
+        scroller->setGrow(1);
+        scroller->setScrollingIndicatorVisible(false);
+        scroller->setScrollingBehavior(brls::ScrollingBehavior::CENTERED);
+        scroller->setContentView(list);
+        left->addView(scroller);
     }
-    return MakeStickyPage(header, column);
+    page->addView(left);
+
+    auto* right = new brls::Box(brls::Axis::COLUMN);
+    right->setGrow(1);
+    if (sortBar) {
+        auto* line = new brls::Box(brls::Axis::ROW);
+        line->setJustifyContent(brls::JustifyContent::FLEX_END);
+        line->setMargins(20, 24, 0, 0);
+        line->addView(sortBar);
+        right->addView(line);
+    }
+    if (!entries.empty()) {
+        auto* info = buildPreview(16, 640);
+        info->setPositionBottom(34);
+        right->addView(info);
+        showPreview(*entries.front(), "");
+    }
+    page->addView(right);
+    return page;
 }
 
 brls::View* MainActivity::buildExtras(Page page) {
@@ -650,7 +824,7 @@ brls::View* MainActivity::buildExtras(Page page) {
             if (ok) {
                 showPage(page);
             } else {
-                clearContent(page);
+                clearContent();
                 content_->addView(buildMessage("Não foi possível carregar os índices", message));
             }
         });
@@ -660,63 +834,54 @@ brls::View* MainActivity::buildExtras(Page page) {
     const auto& all = cheats ? store.cheatEntries() : store.saveEntries();
     const auto mine = store.extrasForInstalledGames(section);
 
-    auto* header = new brls::Box(brls::Axis::COLUMN);
-    auto* column = new brls::Box(brls::Axis::COLUMN);
-    auto* heading = MakeLabel(std::string(cheats ? "Trapaças" : "Saves") + " para os seus jogos  (" + std::to_string(mine.size()) + ")",
-                              24, palette::text());
-    header->addView(heading);
-    auto* hint = MakeLabel(std::to_string(all.size()) + " jogos com " + what + " disponíveis. Use Buscar (Y) para encontrar qualquer um deles.",
-                           15, palette::muted());
-    hint->setMarginTop(4);
-    hint->setMarginBottom(10);
-    header->addView(hint);
-    header->addView(buildSortBar(false));  // sem datas nestes índices: A–Z, Z–A, Instalados
-
+    std::string hint = "Para os seus jogos. Há " + what + " para " + std::to_string(all.size()) +
+                       " jogos: use Buscar (Y) para encontrar qualquer um deles.";
     std::vector<const mil::CatalogEntry*> shown = SortEntries(mine, sortFor(page));
     if (mine.empty()) {
         // Nenhum jogo instalado detectado (ex.: emulador sem lista): mostra uma amostra.
-        auto* none = MakeLabel("Nenhum jogo instalado com " + what + " foi encontrado. Alguns títulos disponíveis:", 17,
-                               palette::muted());
-        none->setMarginBottom(14);
-        column->addView(none);
-        // Amostra pequena (sem jogos instalados detectados, ex. no emulador).
+        hint = "Nenhum jogo instalado com " + what + " foi encontrado. Estes são alguns dos " + std::to_string(all.size()) +
+               " títulos disponíveis; use Buscar (Y) para encontrar qualquer um deles.";
         for (std::size_t i = 0; i < all.size() && shown.size() < 18; ++i) {
             if (!all[i].iconUrl.empty()) {
                 shown.push_back(&all[i]);
             }
         }
     }
-    if (shown.empty() && sortFor(page) == SortMode::Installed) {
-        column->addView(MakeLabel(std::string("Nenhum ") + (cheats ? "pacote de trapaças instalado." : "save aplicado."), 17,
-                                  palette::muted()));
-    }
-    constexpr int kPerRow = 6;
-    brls::Box* row = nullptr;
-    for (std::size_t i = 0; i < shown.size(); ++i) {
-        if (i % kPerRow == 0) {
-            row = new brls::Box(brls::Axis::ROW);
-            row->setMarginBottom(18);
-            column->addView(row);
-        }
-        row->addView(new IconCard(*shown[i]));
-    }
-    return MakeStickyPage(header, column);
+    // Sem datas nestes índices: A–Z, Z–A, Instalados.
+    return buildList(cheats ? "Trapaças" : "Saves", hint, shown, buildSortBar(false),
+                     sortFor(page) == SortMode::Installed
+                         ? std::string("Nenhum ") + (cheats ? "pacote de trapaças instalado." : "save aplicado.")
+                         : "Nada encontrado.");
 }
 
 brls::View* MainActivity::buildDownloads() {
+    auto* page = MakePage();
+    page->addView(new SidePanel(kDownloadsPanel, true));
+    auto* left = new brls::Box(brls::Axis::COLUMN);
+    left->setWidth(kDownloadsPanel);
+    downloadsLamp_ = new LampView(500);
+    downloadsLamp_->setMargins(26, 0, 0, 34);
+    left->addView(downloadsLamp_);
+    auto* percent = new SlantBox(brls::Axis::ROW, palette::black);
+    percent->setPadding(12, 34, 8, 34);
+    downloadsPercent_ = MakeTitle("", 72, palette::yellow);
+    percent->addView(downloadsPercent_);
+    left->addView(Absolute(percent, 176, 510, 0));
+    page->addView(left);
+
     auto* column = new brls::Box(brls::Axis::COLUMN);
-    column->setPadding(10, 40, 30, 40);
+    column->setPadding(8, 36, 30, 14);
     auto* header = new brls::Box(brls::Axis::ROW);
     header->setAlignItems(brls::AlignItems::CENTER);
-    header->setMarginBottom(16);
-    header->addView(MakeLabel("Downloads e instalações", 24, palette::text()));
+    header->setMargins(18, 36, 6, 30);
+    header->setShrink(0);
+    header->addView(MakeTitle("Downloads", 42, palette::text));
     auto* spacer = new brls::Box();
     spacer->setGrow(1);
     header->addView(spacer);
     auto* clear = new PillButton("Limpar concluídos", false, []() { DownloadManager::instance().clearFinished(); });
     clearButton_ = clear;
     header->addView(clear);
-    column->addView(header);
     downloadsList_ = new brls::Box(brls::Axis::COLUMN);
     downloadRows_.clear();
     column->addView(downloadsList_);
@@ -725,7 +890,16 @@ brls::View* MainActivity::buildDownloads() {
         rebuildDownloadRows(DownloadManager::instance().snapshot());  // ainda não está na tela: seguro
         downloadsDirty_ = false;
     }
-    return MakeVerticalScroller(column);
+    auto* right = new brls::Box(brls::Axis::COLUMN);
+    right->setGrow(1);
+    right->addView(header);
+    auto* scroller = new StickyScroller();
+    scroller->setGrow(1);
+    scroller->setScrollingIndicatorVisible(false);
+    scroller->setContentView(column);
+    right->addView(scroller);
+    page->addView(right);
+    return page;
 }
 
 bool MainActivity::isTopActivity() const {
@@ -766,13 +940,13 @@ bool IsInside(brls::View* view, brls::View* ancestor) {
     return false;
 }
 
-NVGcolor StateColor(const DownloadItem& item) {
-    return item.state == DownloadState::Failed ? palette::danger()
-           : item.state == DownloadState::Done ? palette::ok()
-                                               : palette::muted();
+Role StateColor(const DownloadItem& item) {
+    return item.state == DownloadState::Failed ? palette::danger
+           : item.state == DownloadState::Done ? palette::ok
+                                               : palette::muted;
 }
 
-constexpr float kTrackWidth = 640;
+constexpr float kTrackWidth = 480;
 }  // namespace
 
 void MainActivity::rebuildDownloadRows(const std::vector<DownloadItem>& items) {
@@ -794,28 +968,24 @@ void MainActivity::rebuildDownloadRows(const std::vector<DownloadItem>& items) {
     downloadsList_->clearViews();
     downloadRows_.clear();
     if (items.empty()) {
-        downloadsList_->addView(MakeLabel("Nenhum download ainda. Escolha uma tradução e toque em Instalar.", 18, palette::muted()));
+        downloadsList_->addView(MakeLabel("Nenhum download ainda. Escolha uma tradução e toque em Instalar.", 21, palette::muted));
         return;
     }
     for (auto it = items.rbegin(); it != items.rend(); ++it) {
         const DownloadItem& item = *it;
         DownloadRow refs;
         refs.id = item.id;
-        auto* row = new brls::Box(brls::Axis::ROW);
+        auto* row = new SlantBox(brls::Axis::ROW, palette::panel);
         row->setAlignItems(brls::AlignItems::CENTER);
-        row->setPadding(12, 16, 12, 16);
+        row->setPadding(12, 34, 12, 34);
         row->setMarginBottom(10);
-        row->setCornerRadius(12);
-        row->setBackgroundColor(palette::surface());
         row->setFocusable(true);
-        row->setHighlightCornerRadius(12);
         refs.row = row;
 
         if (item.kind != JobKind::HubUpdate) {
-            auto* image = new RemoteImage();
-            image->setWidth(160);
-            image->setHeight(90);
-            image->setCornerRadius(8);
+            auto* image = new SlantImage();
+            image->setWidth(150);
+            image->setHeight(84);
             image->setMarginRight(18);
             image->setUrl(item.coverUrl, 160, 90);
             row->addView(image);
@@ -823,20 +993,17 @@ void MainActivity::rebuildDownloadRows(const std::vector<DownloadItem>& items) {
 
         auto* texts = new brls::Box(brls::Axis::COLUMN);
         texts->setGrow(1);
-        texts->addView(MakeLabel(item.detail.empty() ? item.name : item.name + "  —  " + item.detail, 20, palette::text()));
-        refs.status = MakeLabel(StateLabel(item), 15, StateColor(item));
+        texts->setShrink(1);
+        texts->addView(MakeLabel(item.detail.empty() ? item.name : item.name + "  —  " + item.detail, 22, palette::text));
+        refs.status = MakeLabel(StateLabel(item), 18, StateColor(item));
         refs.status->setMarginTop(4);
         texts->addView(refs.status);
-        refs.track = new brls::Box(brls::Axis::ROW);
-        refs.track->setHeight(6);
+        refs.track = new SlantBox(brls::Axis::ROW, palette::surfaceStrong);
+        refs.track->setHeight(10);
         refs.track->setWidth(kTrackWidth);
-        refs.track->setMarginTop(10);
-        refs.track->setCornerRadius(3);
-        refs.track->setBackgroundColor(palette::surfaceStrong());
-        refs.fill = new brls::Box();
-        refs.fill->setHeight(6);
-        refs.fill->setCornerRadius(3);
-        refs.fill->setBackgroundColor(palette::accent());
+        refs.track->setMarginTop(8);
+        refs.fill = new SlantBox(brls::Axis::ROW, palette::accent);
+        refs.fill->setHeight(10);
         refs.track->addView(refs.fill);
         texts->addView(refs.track);
         row->addView(texts);
@@ -903,16 +1070,28 @@ void MainActivity::refreshDownloadsPage() {
     if (!sameRows) {
         rebuildDownloadRows(items);
     }
+    float done = 0;
+    int active = 0;
     for (std::size_t i = 0; i < downloadRows_.size(); ++i) {
         const DownloadItem& item = items[items.size() - 1 - i];
         DownloadRow& refs = downloadRows_[i];
         refs.status->setText(StateLabel(item));
-        refs.status->setTextColor(StateColor(item));
+        refs.status->setRole(StateColor(item));
         const bool running = item.state == DownloadState::Downloading || item.state == DownloadState::Installing;
         refs.track->setVisibility(running ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
         const float fraction = item.totalBytes > 0 ? static_cast<float>(item.downloadedBytes) / item.totalBytes : 0.05f;
         refs.fill->setWidth(kTrackWidth * std::min(1.0f, fraction));
+        if (running || item.state == DownloadState::Queued) {
+            done += item.state == DownloadState::Installing ? 1.0f
+                    : item.state == DownloadState::Queued   ? 0.0f
+                                                            : std::min(1.0f, fraction);
+            ++active;
+        }
     }
+    // Lâmpada: média do que está na fila; sem nada baixando, fica acesa.
+    downloadsLamp_->setLevel(active > 0 ? std::max(0.02f, done / active) : 1.0f);
+    downloadsPercent_->setText(Digits(static_cast<std::size_t>(active > 0 ? 100 * done / active : 0)) + "%");
+    downloadsPercent_->getParent()->setVisibility(active > 0 ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
 }
 
 void OfferRestart() {
@@ -962,25 +1141,21 @@ void MainActivity::startForwarderInstall(bool updating) {
         box->setPadding(36, 48, 36, 48);
 
         auto* title = MakeLabel(updating ? "Atualizando atalho na tela inicial..." : "Instalando atalho na tela inicial...",
-                                20, palette::text());
+                                20, palette::text);
         box->addView(title);
 
         constexpr float kBarWidth = 480.0f;
-        auto* track = new brls::Box(brls::Axis::ROW);
+        auto* track = new SlantBox(brls::Axis::ROW, palette::surfaceStrong);
         track->setWidth(kBarWidth);
-        track->setHeight(8);
+        track->setHeight(12);
         track->setMarginTop(18);
-        track->setCornerRadius(4);
-        track->setBackgroundColor(palette::surfaceStrong());
-        auto* fill = new brls::Box();
+        auto* fill = new SlantBox(brls::Axis::ROW, palette::accent);
         fill->setWidth(0);
-        fill->setHeight(8);
-        fill->setCornerRadius(4);
-        fill->setBackgroundColor(palette::accent());
+        fill->setHeight(12);
         track->addView(fill);
         box->addView(track);
 
-        auto* detail = MakeLabel("Preparando pacote...", 15, palette::muted());
+        auto* detail = MakeLabel("Preparando pacote...", 18, palette::muted);
         detail->setMarginTop(10);
         box->addView(detail);
 
@@ -1049,38 +1224,40 @@ void MainActivity::startForwarderUninstall() {
 }
 
 brls::View* MainActivity::buildAbout() {
+    auto* page = MakePage();
+    page->addView(new SidePanel(kDownloadsPanel, true));
+    auto* lamp = new LampView(560);
+    lamp->setMargins(44, 26, 0, 24);
+    page->addView(lamp);
     auto* column = new brls::Box(brls::Axis::COLUMN);
-    column->setPadding(20, 40, 30, 40);
-    column->addView(MakeLabel("Sobre a M.I.L.", 30, palette::accent()));
+    column->setPadding(22, 30, 30, 84);
+    column->addView(MakeTitle("Sobre a M.I.L.", 44, palette::accent));
     auto* text = MakeLabel(
         "Criada em março de 2024, a M.I.L. Traduções é formada por um pequeno grupo de pessoas apaixonadas por games, "
         "que se dedicam à tradução como um passatempo e de forma voluntária.\n\n"
         "Todo o trabalho disponibilizado aqui é gratuito e sem fins lucrativos: apenas arquivos de tradução, "
         "modificações, trapaças e saves. Não incentivamos a pirataria.\n\n"
         "miltraducoes.com  •  dsc.gg/miltraducoes",
-        18, palette::text(), true);
-    text->setWidth(1000);
-    text->setMarginTop(16);
+        21, palette::text, true);
+    text->setWidth(kAboutWidth);
+    text->setMarginTop(12);
     column->addView(text);
 
     const forwarder::Status fwd = forwarder::Query();
     if (fwd.backendPresent) {
-        auto* card = new brls::Box(brls::Axis::COLUMN);
-        card->setWidth(1000);
-        card->setMarginTop(24);
-        card->setPadding(18, 22, 18, 22);
-        card->setCornerRadius(14);
-        card->setBackgroundColor(palette::surface());
-        card->setBorderColor(palette::border());
-        card->setBorderThickness(1);
+        auto* card = new SlantBox(brls::Axis::COLUMN, palette::panel);
+        card->setWidth(kAboutWidth + 40);
+        card->setMarginTop(22);
+        card->setMarginLeft(-20);
+        card->setPadding(18, 50, 18, 50);
 
         auto* headerRow = new brls::Box(brls::Axis::ROW);
         headerRow->setAlignItems(brls::AlignItems::CENTER);
-        headerRow->addView(MakeLabel("Atalho na tela inicial", 20, palette::text()));
+        headerRow->addView(MakeLabel("Atalho na tela inicial", 20, palette::text));
         if (fwd.unavailableReason.empty() && fwd.installed && fwd.installedVersion >= fwd.bundledVersion) {
             auto* chipWrap = new brls::Box(brls::Axis::ROW);
             chipWrap->setMarginLeft(12);
-            chipWrap->addView(MakeChip("Atalho instalado", palette::ok(), palette::accentText()));
+            chipWrap->addView(MakeChip("Atalho instalado", palette::ok, palette::okText));
             headerRow->addView(chipWrap);
         }
         card->addView(headerRow);
@@ -1088,24 +1265,24 @@ brls::View* MainActivity::buildAbout() {
         const std::string expectedPath = fwd.nroPath.empty() ? "sdmc:/switch/mil_hub/mil_hub.nro" : fwd.nroPath;
         const std::string& currentExe = updater::ExecutablePath();
         if (!currentExe.empty() && currentExe != expectedPath) {
-            auto* pathWarn = MakeLabel("O atalho abre " + expectedPath + "; mova o MIL Hub para lá.", 15,
-                                       palette::accent(), true);
-            pathWarn->setWidth(950);
+            auto* pathWarn = MakeLabel("O atalho abre " + expectedPath + "; mova o MIL Hub para lá.", 18,
+                                       palette::accent, true);
+            pathWarn->setWidth(kAboutWidth - 60);
             pathWarn->setMarginTop(8);
             card->addView(pathWarn);
         }
 
         if (!fwd.unavailableReason.empty()) {
-            auto* reason = MakeLabel(fwd.unavailableReason, 15, palette::muted(), true);
-            reason->setWidth(950);
+            auto* reason = MakeLabel(fwd.unavailableReason, 18, palette::muted, true);
+            reason->setWidth(kAboutWidth - 60);
             reason->setMarginTop(8);
             card->addView(reason);
         } else if (!fwd.installed) {
             auto* desc = MakeLabel(
                 "Instale o atalho para abrir o MIL Hub direto do menu do console em modo aplicativo (mais memória que "
                 "pelo Álbum). As atualizações automáticas do MIL Hub continuam funcionando sem reinstalar o atalho.",
-                15, palette::muted(), true);
-            desc->setWidth(950);
+                18, palette::muted, true);
+            desc->setWidth(kAboutWidth - 60);
             desc->setMarginTop(8);
             card->addView(desc);
 
@@ -1115,9 +1292,9 @@ brls::View* MainActivity::buildAbout() {
                                             [this]() { startForwarderInstall(false); }));
             card->addView(actions);
         } else if (fwd.installedVersion < fwd.bundledVersion) {
-            auto* desc = MakeLabel("Uma versão mais nova do atalho está incluída neste MIL Hub.", 15, palette::muted(),
+            auto* desc = MakeLabel("Uma versão mais nova do atalho está incluída neste MIL Hub.", 18, palette::muted,
                                    true);
-            desc->setWidth(950);
+            desc->setWidth(kAboutWidth - 60);
             desc->setMarginTop(8);
             card->addView(desc);
 
@@ -1133,8 +1310,8 @@ brls::View* MainActivity::buildAbout() {
             auto* desc = MakeLabel(
                 "O MIL Hub já está disponível no menu inicial do console. As atualizações automáticas trocam apenas o "
                 "arquivo .nro e não exigem reinstalar o atalho.",
-                15, palette::muted(), true);
-            desc->setWidth(950);
+                18, palette::muted, true);
+            desc->setWidth(kAboutWidth - 60);
             desc->setMarginTop(8);
             card->addView(desc);
 
@@ -1146,14 +1323,15 @@ brls::View* MainActivity::buildAbout() {
         column->addView(card);
     }
 
-    auto* version = MakeLabel("MIL Hub " + updater::CurrentLabel(), 15, palette::muted());
+    auto* version = MakeLabel("MIL Hub " + updater::CurrentLabel(), 18, palette::muted);
     version->setMarginTop(24);
     column->addView(version);
-    auto* note = MakeLabel(CatalogStore::instance().statusNote(), 14, palette::muted(), true);
-    note->setWidth(1000);
+    auto* note = MakeLabel(CatalogStore::instance().statusNote(), 18, palette::muted, true);
+    note->setWidth(kAboutWidth);
     note->setMarginTop(24);
     column->addView(note);
-    return MakeVerticalScroller(column);
+    page->addView(MakeVerticalScroller(column));
+    return page;
 }
 
 brls::View* MainActivity::buildMessage(const std::string& title, const std::string& text) {
@@ -1161,8 +1339,8 @@ brls::View* MainActivity::buildMessage(const std::string& title, const std::stri
     column->setGrow(1);
     column->setJustifyContent(brls::JustifyContent::CENTER);
     column->setAlignItems(brls::AlignItems::CENTER);
-    column->addView(MakeLabel(title, 26, palette::text()));
-    auto* body = MakeLabel(text, 17, palette::muted(), true);
+    column->addView(MakeTitle(title, 40, palette::text));
+    auto* body = MakeLabel(text, 21, palette::muted, true);
     body->setMarginTop(10);
     body->setWidth(800);
     body->setHorizontalAlign(brls::HorizontalAlign::CENTER);

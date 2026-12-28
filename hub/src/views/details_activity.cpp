@@ -11,6 +11,10 @@ namespace hub {
 
 namespace {
 
+constexpr float kPanel = 740;      // painel de texto, no alto
+constexpr float kTextWidth = 570;  // cabe no painel até embaixo
+constexpr float kInfoWidth = 212;
+
 const mil::CatalogEntry* FindEntry(const std::string& id) { return CatalogStore::instance().findEntry(id); }
 
 bool IsExtra(const mil::CatalogEntry& entry) {
@@ -43,23 +47,22 @@ std::string SaveCategoryLabel(const std::string& category) {
 
 // Linha focável de uma lista de opções (build de trapaça / variante de save).
 brls::Box* OptionRow(const std::string& title, const std::string& subtitle, bool highlight, std::function<void()> onClick) {
-    auto* row = new brls::Box(brls::Axis::ROW);
+    auto* row = new SlantBox(brls::Axis::ROW, highlight ? palette::surfaceStrong : palette::surface);
     row->setAlignItems(brls::AlignItems::CENTER);
-    row->setPadding(12, 18, 12, 18);
+    row->setPadding(10, 26, 10, 26);
     row->setMarginBottom(8);
-    row->setCornerRadius(12);
-    row->setHighlightCornerRadius(12);
-    row->setBackgroundColor(highlight ? nvgRGBA(213, 180, 93, 40) : palette::surface());
+    row->setWidth(kTextWidth + 14);
     row->setFocusable(true);
     auto* texts = new brls::Box(brls::Axis::COLUMN);
     texts->setGrow(1);
-    texts->addView(MakeLabel(title, 18, palette::text()));
-    auto* sub = MakeLabel(subtitle, 14, palette::muted());
+    texts->setShrink(1);
+    texts->addView(MakeLabel(title, 21, palette::text));
+    auto* sub = MakeLabel(subtitle, 17, palette::muted);
     sub->setMarginTop(3);
     texts->addView(sub);
     row->addView(texts);
     if (highlight) {
-        row->addView(MakeChip("Seu jogo", palette::accent(), palette::accentText()));
+        row->addView(MakeChip("Seu jogo", palette::yellow, palette::black));
     }
     row->registerClickAction([onClick](brls::View*) {
         onClick();
@@ -69,20 +72,88 @@ brls::Box* OptionRow(const std::string& title, const std::string& subtitle, bool
     return row;
 }
 
-brls::Box* InfoRow(const std::string& label, const std::string& value, NVGcolor valueColor = palette::text()) {
+brls::Box* InfoRow(const std::string& label, const std::string& value, Role valueColor = palette::text) {
     auto* row = new brls::Box(brls::Axis::COLUMN);
-    row->setMarginBottom(16);
-    row->addView(MakeLabel(label, 12, palette::muted()));
-    auto* text = MakeLabel(value.empty() ? "—" : value, 17, valueColor, true);
-    text->setWidth(300);
-    text->setMarginTop(4);
+    row->setWidth(kInfoWidth);
+    row->setMarginBottom(8);
+    row->setMarginRight(16);
+    row->addView(MakeLabel(label, 14, palette::muted));
+    auto* text = MakeLabel(value.empty() ? "—" : value, 19, valueColor, true);
+    text->setWidth(kInfoWidth);
+    text->setLineHeight(1.15f);
     row->addView(text);
     return row;
 }
 
 std::string Coalesce(const std::string& a, const std::string& b) { return a.empty() ? b : a; }
 
+class Paper : public brls::Box {
+public:
+    Paper() : brls::Box(brls::Axis::COLUMN) {}
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override {
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillColor(vg, a(palette::background()));
+        nvgFill(vg);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+};
+
 }  // namespace
+
+// Download em andamento: a lâmpada enche de luz sobre a retícula vermelha.
+class DownloadStage : public brls::Box {
+public:
+    DownloadStage(float left, float width) : brls::Box(brls::Axis::COLUMN) {
+        setPositionType(brls::PositionType::ABSOLUTE);
+        setPositionLeft(left);
+        setPositionTop(0);
+        setWidth(width);
+        setHeight(kPageHeight);
+        lamp_ = new LampView(500);
+        lamp_->setMarginTop(26);
+        lamp_->setMarginLeft(196);
+        addView(lamp_);
+        slab_ = new SlantBox(brls::Axis::ROW, palette::black);
+        slab_->setPadding(18, 44, 12, 44);
+        slab_->setPositionType(brls::PositionType::ABSOLUTE);
+        slab_->setPositionRight(24);
+        slab_->setPositionBottom(24);
+        percent_ = MakeTitle("0%", 104, palette::yellow);
+        slab_->addView(percent_);
+        addView(slab_);
+    }
+    // fraction < 0: etapa sem medida (fila, extração, remoção).
+    void set(float fraction, bool full) {
+        lamp_->setLevel(fraction < 0 ? (full ? 1.0f : 0.02f) : std::max(0.02f, fraction));
+        slab_->setVisibility(fraction < 0 ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
+        percent_->setText(std::to_string(static_cast<int>(100 * std::max(0.0f, fraction))) + "%");
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
+              brls::FrameContext* ctx) override {
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, x + height * kSlant, y);
+        nvgLineTo(vg, x + width, y);
+        nvgLineTo(vg, x + width, y + height);
+        nvgLineTo(vg, x, y + height);
+        nvgClosePath(vg);
+        nvgFillColor(vg, a(palette::red()));
+        nvgFill(vg);
+        nvgFillPaint(vg, a(comic::Halftone(vg, nvgRGBA(10, 10, 10, 190))));
+        nvgFill(vg);
+        NVGcolor none = palette::red();
+        none.a = 0;
+        nvgFillPaint(vg, a(nvgLinearGradient(vg, x, y + height * 0.42f, x + width * 0.3f, y + height, palette::red(), none)));
+        nvgFill(vg);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+
+private:
+    LampView* lamp_;
+    SlantBox* slab_;
+    TitleLabel* percent_;
+};
 
 DetailsActivity::DetailsActivity(std::string entryId) : entryId_(std::move(entryId)) {}
 
@@ -94,65 +165,54 @@ DetailsActivity::~DetailsActivity() {
 
 brls::View* DetailsActivity::createContentView() {
     const mil::CatalogEntry* entry = FindEntry(entryId_);
-    auto* root = new brls::Box(brls::Axis::COLUMN);
-    root->setBackgroundColor(palette::background());
+    auto* root = new Paper();
     if (!entry) {
-        root->addView(MakeLabel("Entrada não encontrada.", 22, palette::text()));
+        root->addView(MakeLabel("Entrada não encontrada.", 22, palette::text));
         return root;
     }
     CatalogStore& store = CatalogStore::instance();
 
-    // Fundo: capa desfocada pela própria redução + degradês.
-    auto* backdrop = new RemoteImage();
-    backdrop->setPositionType(brls::PositionType::ABSOLUTE);
-    backdrop->setPositionTop(0);
-    backdrop->setPositionLeft(0);
-    backdrop->setWidth(1280);
-    backdrop->setHeight(420);
-    backdrop->setUrl(Coalesce(entry->cardUrl, Coalesce(entry->coverUrl, entry->thumbnailUrl)), 320, 105);  // baixa resolução = efeito de desfoque
-    root->addView(backdrop);
-    auto* shade = new Gradient(nvgRGBA(14, 17, 22, 150), palette::background(), false);
-    shade->setPositionType(brls::PositionType::ABSOLUTE);
-    shade->setPositionTop(0);
-    shade->setPositionLeft(0);
-    shade->setWidth(1280);
-    shade->setHeight(420);
-    root->addView(shade);
+    auto* page = new brls::Box(brls::Axis::ROW);
+    page->setGrow(1);
+    const float artLeft = kPanel - kPageHeight * kSlant;
+    auto* art = new ArtView(artLeft, 1280 - artLeft);
+    ShowEntryArt(art, *entry);
+    page->addView(art);
+    stage_ = new DownloadStage(artLeft, 1280 - artLeft);
+    stage_->setVisibility(brls::Visibility::GONE);
+    page->addView(stage_);
+    page->addView(new SidePanel(kPanel, false));
 
-    // Sem cabeçalho: o "B Voltar" já está na barra de baixo e o nome aparece logo abaixo.
-    auto* scrollContent = new brls::Box(brls::Axis::COLUMN);
-    scrollContent->setPadding(32, 40, 40, 40);
-
-    // Linha principal: texto + painel de informações
-    auto* main = new brls::Box(brls::Axis::ROW);
+    // Coluna de texto, com rolagem: o "B Voltar" está na barra de baixo.
     auto* left = new brls::Box(brls::Axis::COLUMN);
-    left->setGrow(1);
-    left->setMarginRight(30);
+    left->setPadding(28, 0, 40, 44);
 
     auto* chips = new brls::Box(brls::Axis::ROW);
-    chips->setMarginBottom(10);
-    chips->addView(MakeChip(ContentTypeLabel(*entry), palette::accent(), palette::accentText()));
+    chips->setWidth(kTextWidth + 40);
+    chips->setMarginBottom(8);
+    chips->addView(MakeChip(ContentTypeLabel(*entry), palette::yellow, palette::black));
     if (!entry->language.empty()) {
-        chips->addView(MakeChip(entry->language, palette::surfaceStrong(), palette::text()));
+        chips->addView(MakeChip(entry->language, palette::surfaceStrong, palette::text));
     }
     for (const auto& tag : entry->tags) {
-        chips->addView(MakeChip(tag, palette::surfaceStrong(), palette::text()));
+        chips->addView(MakeChip(tag, palette::surfaceStrong, palette::text));
     }
     left->addView(chips);
-    auto* title = MakeLabel(entry->name, 38, palette::text(), true);
-    title->setLineHeight(1.15f);  // nomes longos quebram em 2 linhas sem espaço sobrando
-    title->setWidth(760);
+    auto* title = MakeTitle(entry->name, 48, palette::text, true);
+    title->setWidth(kTextWidth);
+    title->setMarginTop(8);
     left->addView(title);
-    auto* author = MakeLabel("por " + Coalesce(entry->author, "M.I.L."), 16, palette::muted());
-    author->setMarginTop(4);
+    auto* author = MakeLabel("por " + Coalesce(entry->author, "M.I.L."), 19, palette::muted);
+    author->setMarginTop(6);
     left->addView(author);
-    auto* intro = MakeLabel(Coalesce(entry->introPtBr, entry->intro), 18, palette::text(), true);
-    intro->setWidth(760);
-    intro->setMarginTop(14);
+    auto* intro = MakeLabel(Coalesce(entry->introPtBr, entry->intro), 22, palette::text, true);
+    intro->setWidth(kTextWidth);
+    intro->setMarginTop(12);
     left->addView(intro);
 
     auto* buttons = new brls::Box(brls::Axis::ROW);
-    buttons->setMarginTop(22);
+    buttons->setWidth(kTextWidth);
+    buttons->setMarginTop(20);
     buttons->setAlignItems(brls::AlignItems::CENTER);
     const std::string id = entry->id;
     actionButton_ = new PillButton("Instalar", true, [this, id]() {
@@ -186,44 +246,30 @@ brls::View* DetailsActivity::createContentView() {
     // largura mínima vem do padding do botão
     buttons->addView(actionButton_);
     // Situação ao lado do botão (antes ficava embaixo, empurrando o resto).
-    statusLabel_ = MakeLabel("", 15, palette::muted());
+    statusLabel_ = MakeLabel("", 19, palette::muted, true);
     statusLabel_->setMarginLeft(18);
     statusLabel_->setShrink(1);
     buttons->addView(statusLabel_);
     left->addView(buttons);
-    progressTrack_ = new brls::Box(brls::Axis::ROW);
-    progressTrack_->setHeight(6);
-    progressTrack_->setWidth(420);
-    progressTrack_->setMarginTop(8);
-    progressTrack_->setCornerRadius(3);
-    progressTrack_->setBackgroundColor(palette::surfaceStrong());
-    progressFill_ = new brls::Box();
-    progressFill_->setHeight(6);
-    progressFill_->setWidth(0);
-    progressFill_->setCornerRadius(3);
-    progressFill_->setBackgroundColor(palette::accent());
-    progressTrack_->addView(progressFill_);
-    left->addView(progressTrack_);
-    main->addView(left);
 
-    // Painel lateral
-    auto* panel = new brls::Box(brls::Axis::COLUMN);
-    panel->setWidth(340);
-    panel->setPadding(18, 18, 8, 18);
-    panel->setCornerRadius(16);
-    panel->setBackgroundColor(nvgRGBA(20, 24, 30, 230));
-    panel->setBorderColor(palette::border());
-    panel->setBorderThickness(1);
-    auto* icon = new RemoteImage();
-    icon->setWidth(96);
-    icon->setHeight(96);
-    icon->setCornerRadius(14);
-    icon->setMarginBottom(18);
-    icon->setUrl(Coalesce(entry->iconUrl, entry->thumbnailUrl), 96, 96);
-    panel->addView(icon);
-    panel->addView(InfoRow("TITLE ID", entry->titleId));
+    // Dados do pacote, numa faixa sobre a arte.
+    auto* panel = new SlantBox(brls::Axis::ROW, palette::panel);
+    panel_ = panel;
+    panel->setPositionType(brls::PositionType::ABSOLUTE);
+    panel->setPositionRight(20);
+    panel->setPositionBottom(24);
+    panel->setWidth(560);
+    panel->setPadding(16, 44, 8, 56);
+    brls::Box* columns[2] = {new brls::Box(brls::Axis::COLUMN), new brls::Box(brls::Axis::COLUMN)};
+    panel->addView(columns[0]);
+    panel->addView(columns[1]);
+    auto addInfo = [&columns, next = 0](brls::Box* row) mutable {
+        columns[next]->addView(row);
+        next = 1 - next;
+    };
+    addInfo(InfoRow("TITLE ID", entry->titleId));
     if (!IsExtra(*entry)) {
-        panel->addView(InfoRow("VERSÃO DO PACOTE", entry->packageVersion));
+        addInfo(InfoRow("VERSÃO DO PACOTE", entry->packageVersion));
     }
     const mil::InstalledTitle* installedGame = store.installedTitleFor(*entry);
     if (entry->section == mil::ContentSection::Cheats) {
@@ -232,54 +278,53 @@ brls::View* DetailsActivity::createContentView() {
             for (const auto& build : cheat->builds) {
                 total += build.cheatCount;
             }
-            panel->addView(InfoRow("BUILDS DISPONÍVEIS", std::to_string(cheat->builds.size())));
-            panel->addView(InfoRow("TRAPAÇAS", std::to_string(total)));
+            addInfo(InfoRow("BUILDS DISPONÍVEIS", std::to_string(cheat->builds.size())));
+            addInfo(InfoRow("TRAPAÇAS", std::to_string(total)));
         }
         if (installedGame) {
-            panel->addView(InfoRow("BUILD DO SEU JOGO",
+            addInfo(InfoRow("BUILD DO SEU JOGO",
                                    installedGame->buildIdHex.empty() ? "Não detectado" : installedGame->buildIdHex));
         }
         if (const mil::InstallReceipt* receipt = store.receiptFor(*entry)) {
-            panel->addView(InfoRow("INSTALADO", "Build " + receipt->packageVersion, palette::ok()));
+            addInfo(InfoRow("INSTALADO", "Build " + receipt->packageVersion, palette::ok));
         }
     } else if (entry->section == mil::ContentSection::SaveGames) {
         if (const mil::SaveTitleRecord* save = store.saveTitle(entry->titleId)) {
-            panel->addView(InfoRow("VARIANTES", std::to_string(save->variants.size())));
+            addInfo(InfoRow("VARIANTES", std::to_string(save->variants.size())));
         }
         if (const mil::InstallReceipt* receipt = store.receiptFor(*entry)) {
-            panel->addView(InfoRow("APLICADO", receipt->variantId.empty() ? "Sim" : receipt->variantId, palette::ok()));
+            addInfo(InfoRow("APLICADO", receipt->variantId.empty() ? "Sim" : receipt->variantId, palette::ok));
         }
     }
     if (entry->size > 0) {
-        panel->addView(InfoRow("TAMANHO", FormatBytes(entry->size)));
+        addInfo(InfoRow("TAMANHO", FormatBytes(entry->size)));
     }
     const auto brDate = [](const std::string& iso) {
         // AAAA-MM-DD -> DD/MM/AAAA
         return iso.size() >= 10 ? iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4) : iso;
     };
     if (!entry->updatedAt.empty()) {
-        panel->addView(InfoRow("ATUALIZADO EM", brDate(entry->updatedAt)));
+        addInfo(InfoRow("ATUALIZADO EM", brDate(entry->updatedAt)));
     }
     if (!entry->addedAt.empty() && entry->addedAt != entry->updatedAt) {
-        panel->addView(InfoRow("NO CATÁLOGO DESDE", brDate(entry->addedAt)));
+        addInfo(InfoRow("NO CATÁLOGO DESDE", brDate(entry->addedAt)));
     }
     const std::string compat = mil::CompatibilityRuleLabel(entry->compatibility);
     if (!compat.empty() || mil::EntryHasVariants(*entry)) {
-        panel->addView(InfoRow("VERSÕES DO JOGO", !compat.empty() ? compat : mil::VariantListSummary(*entry)));
+        addInfo(InfoRow("VERSÕES DO JOGO", !compat.empty() ? compat : mil::VariantListSummary(*entry)));
     }
     const mil::InstalledTitle* installed = store.installedTitleFor(*entry);
     if (installed) {
-        panel->addView(InfoRow("NO SEU CONSOLE", "Jogo instalado" +
+        addInfo(InfoRow("NO SEU CONSOLE", "Jogo instalado" +
                                                      (installed->displayVersion.empty() ? std::string() : " (v" + installed->displayVersion + ")"),
-                               palette::ok()));
+                               palette::ok));
     } else {
-        panel->addView(InfoRow("NO SEU CONSOLE", "Jogo não encontrado", palette::muted()));
+        addInfo(InfoRow("NO SEU CONSOLE", "Jogo não encontrado", palette::muted));
     }
-    main->addView(panel);
-    scrollContent->addView(main);
+    page->addView(panel);
 
     // Builds de trapaça / variantes de save e "Sobre" ficam na coluna da esquerda,
-    // logo abaixo da descrição e dos botões (o painel da direita segue ao lado).
+    // logo abaixo da descrição e dos botões (os dados do pacote seguem ao lado).
     if (entry->section == mil::ContentSection::Cheats) {
         addCheatBuilds(left, *entry);
     } else if (entry->section == mil::ContentSection::SaveGames) {
@@ -290,25 +335,31 @@ brls::View* DetailsActivity::createContentView() {
 
     const std::string summary = Coalesce(entry->summaryPtBr, entry->summary);
     if (!summary.empty()) {
-        auto* aboutTitle = MakeLabel(IsExtra(*entry) ? "Como funciona" : "Sobre", 20, palette::text());
+        auto* aboutTitle = MakeTitle(IsExtra(*entry) ? "Como funciona" : "Sobre", 28, palette::accent);
         aboutTitle->setMarginTop(26);
         aboutTitle->setMarginBottom(6);
         left->addView(aboutTitle);
-        auto* about = MakeLabel(summary, 16, palette::muted(), true);
-        about->setWidth(760);
+        auto* about = MakeLabel(summary, 20, palette::text, true);
+        about->setWidth(kTextWidth);
         left->addView(about);
     }
 
     auto* scroller = new brls::ScrollingFrame();
-    scroller->setGrow(1);
-    scroller->setContentView(scrollContent);
-    root->addView(scroller);
-    root->addView(new brls::BottomBar());
+    scroller->setWidth(kPanel - 60);
+    scroller->setScrollingIndicatorVisible(false);
+    scroller->setContentView(left);
+    page->addView(scroller);
+    root->addView(page);
+    root->addView(new HubBottomBar());
 
     root->registerAction("Voltar", brls::BUTTON_B, [](brls::View*) {
         brls::Application::popActivity();
         return true;
     });
+    root->registerAction("Tema", brls::BUTTON_RSB, [](brls::View*) {
+        theme::Toggle();
+        return true;
+    }, true);
 
     listener_ = DownloadManager::instance().addListener([this]() { refreshAction(); });
     refreshAction();
@@ -341,7 +392,8 @@ void DetailsActivity::refreshAction() {
         } else {
             statusLabel_->setText(item.state == DownloadState::Installing ? "Extraindo arquivos..." : "Conectando...");
         }
-        progressTrack_->setVisibility(brls::Visibility::VISIBLE);
+        stage_->set(item.state == DownloadState::Downloading && item.totalBytes > 0 ? std::min(1.0f, fraction) : -1.0f,
+                    item.state == DownloadState::Installing && !item.uninstall);
     } else {
         std::string idleText = installed ? "Instalada no cartão SD." : "";
         bool showButton = true;
@@ -379,9 +431,9 @@ void DetailsActivity::refreshAction() {
         } else {
             statusLabel_->setText(idleText);
         }
-        progressTrack_->setVisibility(brls::Visibility::GONE);
     }
-    progressFill_->setWidth(420 * std::min(1.0f, fraction));
+    stage_->setVisibility(active ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
+    panel_->setVisibility(active ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
 }
 
 const mil::CheatBuildRecord* DetailsActivity::suggestedCheatBuild() const {
@@ -417,13 +469,13 @@ const mil::CatalogVariant* DetailsActivity::suggestedVariant() const {
 }
 
 void DetailsActivity::addPackageVariants(brls::Box* container, const mil::CatalogEntry& entry) {
-    auto* title = MakeLabel("Versões do pacote", 22, palette::text());
+    auto* title = MakeTitle("Versões do pacote", 28, palette::accent);
     title->setMarginTop(30);
     title->setMarginBottom(4);
     container->addView(title);
     auto* hint = MakeLabel("Cada versão do jogo tem o seu arquivo; instale a mesma versão do jogo no console.", 15,
-                           palette::muted(), true);
-    hint->setWidth(760);
+                           palette::muted, true);
+    hint->setWidth(kTextWidth);
     hint->setMarginBottom(12);
     container->addView(hint);
     const auto compatible = mil::FindCompatibleVariants(entry, CatalogStore::instance().installedTitleFor(entry));
@@ -465,13 +517,13 @@ void DetailsActivity::addCheatBuilds(brls::Box* container, const mil::CatalogEnt
     if (!cheat) {
         return;
     }
-    auto* title = MakeLabel("Builds disponíveis", 22, palette::text());
+    auto* title = MakeTitle("Builds disponíveis", 28, palette::accent);
     title->setMarginTop(30);
     title->setMarginBottom(4);
     container->addView(title);
     auto* hint = MakeLabel("Cada atualização do jogo tem um build diferente; trapaças de outro build normalmente não funcionam.",
-                           15, palette::muted(), true);
-    hint->setWidth(760);
+                           19, palette::muted, true);
+    hint->setWidth(kTextWidth);
     hint->setMarginBottom(12);
     container->addView(hint);
     const mil::InstalledTitle* installed = store.installedTitleFor(entry);
@@ -509,7 +561,7 @@ void DetailsActivity::addSaveVariants(brls::Box* container, const mil::CatalogEn
     if (!save) {
         return;
     }
-    auto* title = MakeLabel("Variantes de save", 22, palette::text());
+    auto* title = MakeTitle("Variantes de save", 28, palette::accent);
     title->setMarginTop(30);
     title->setMarginBottom(12);
     container->addView(title);

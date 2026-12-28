@@ -26,6 +26,12 @@ public:
     void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style,
               brls::FrameContext* ctx) override;
 
+protected:
+    // Cria a textura já decodificada (com orçamento por quadro) ou põe o pedido na
+    // fila se a imagem está perto da tela. Para quem desenha a textura do seu jeito.
+    void prepare(NVGcontext* vg, float x, float y, float width, float height);
+    const std::string& url() const { return url_; }
+
 private:
     std::shared_ptr<bool> alive_;
     std::string url_;
