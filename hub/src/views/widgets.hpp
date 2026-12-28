@@ -39,7 +39,8 @@ public:
         float size;
         float focusSize;
         float bandHeight;
-        float bandWidth;
+        float panel;      // largura, no alto, do painel em que a linha está (ver SidePanel)
+        float textWidth;  // até onde o texto pode ir
         Role band;
         Role bandText;
     };

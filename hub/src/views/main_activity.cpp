@@ -199,7 +199,7 @@ public:
     SortButton(const std::string& text, bool selected, std::function<void()> onClick)
         : SlantBox(brls::Axis::ROW, palette::clear), selected_(selected) {
         setHeight(42);
-        setPadding(0, 15, 0, 15);
+        setPadding(0, 9, 0, 9);  // com as seis opções, a barra ainda cabe sobre a figura
         setAlignItems(brls::AlignItems::CENTER);
         setShrink(0);
         setFocusable(true);
@@ -646,7 +646,7 @@ brls::View* MainActivity::buildHome() {
             continue;
         }
         const Page destination = target;
-        auto* item = new BandItem(title, {82, 52, 48, 74, 96, 612, palette::red, palette::white},
+        auto* item = new BandItem(title, {82, 52, 48, 74, 96, kMenuPanel, 612, palette::red, palette::white},
                                   [this, destination]() { showPageSoon(destination); });
         if (target == Page::Translations) {
             item->setBadge(Digits(store.bySection(mil::ContentSection::Translations).size()));
@@ -814,7 +814,10 @@ brls::View* MainActivity::buildList(const std::string& title, const std::string&
     page->addView(new SidePanel(kListPanel, false));
 
     auto* left = new brls::Box(brls::Axis::COLUMN);
-    left->setWidth(600);
+    // A rolagem corta o que passa da coluna: ela cobre o painel todo, para a faixa
+    // chegar à borda, e a margem devolve o espaço à coluna da direita.
+    left->setWidth(kListPanel);
+    left->setMarginRight(600 - kListPanel);
     auto* heading = MakeHeading(title, static_cast<int>(entries.size()));
     heading->setMargins(14, 0, 8, 36);
     left->addView(heading);
@@ -835,7 +838,7 @@ brls::View* MainActivity::buildList(const std::string& title, const std::string&
         list->setSource(entries.size(), [this, entries](std::size_t index) -> brls::View* {
             const mil::CatalogEntry* entry = entries[index];
             const std::string id = entry->id;
-            auto* row = new BandItem(entry->name, {54, 42, 28, 35, 70, 590, palette::yellow, palette::black},
+            auto* row = new BandItem(entry->name, {54, 42, 28, 35, 70, kListPanel, 590, palette::yellow, palette::black},
                                      [id]() { OpenDetails(id); });
             row->setMark(CatalogStore::instance().isInstalled(*entry));
             row->setOnFocus([this, entry]() { showPreview(*entry, ""); });
@@ -855,7 +858,7 @@ brls::View* MainActivity::buildList(const std::string& title, const std::string&
     if (sortBar) {
         auto* line = new brls::Box(brls::Axis::ROW);
         line->setJustifyContent(brls::JustifyContent::FLEX_END);
-        line->setMargins(20, 24, 0, 0);
+        line->setMargins(20, 14, 0, 0);
         line->addView(sortBar);
         right->addView(line);
     }

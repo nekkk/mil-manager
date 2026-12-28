@@ -128,13 +128,15 @@ void BandItem::draw(NVGcontext* vg, float x, float y, float, float height, brls:
     const float middle = y + height / 2;
     if (focus > 0.01f) {
         const float bandHeight = height + (look_.bandHeight - height) * focus;
-        const float bandWidth = look_.bandWidth * (0.86f + 0.14f * focus);
+        // A faixa termina na borda inclinada do painel, onde começa a figura.
+        const float top = middle - bandHeight / 2;
+        const float right = x + look_.panel - top * kSlant - 80 * (1 - focus);
         NVGcolor band = look_.band();
         band.a *= focus;
         nvgBeginPath(vg);
         nvgMoveTo(vg, x, middle - bandHeight / 2);
-        nvgLineTo(vg, x + bandWidth, middle - bandHeight / 2);
-        nvgLineTo(vg, x + bandWidth - bandHeight * kSlant, middle + bandHeight / 2);
+        nvgLineTo(vg, right, top);
+        nvgLineTo(vg, right - bandHeight * kSlant, middle + bandHeight / 2);
         nvgLineTo(vg, x, middle + bandHeight / 2);
         nvgClosePath(vg);
         nvgFillColor(vg, a(band));
@@ -147,7 +149,7 @@ void BandItem::draw(NVGcontext* vg, float x, float y, float, float height, brls:
     nvgFontFaceId(vg, comic::TitleFont());
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFontSize(vg, look_.size);
-    const float room = look_.bandWidth - look_.textX - 36 - (mark_ ? 34 : 0) - (badge_.empty() ? 0 : 70);
+    const float room = look_.textWidth - look_.textX - 36 - (mark_ ? 34 : 0) - (badge_.empty() ? 0 : 70);
     const std::string& text = fit(vg, room);
     const float grown = std::min(look_.focusSize, look_.size * room / std::max(1.0f, fittedWidth_));
     const float size = look_.size + (std::max(look_.size, grown) - look_.size) * focus;

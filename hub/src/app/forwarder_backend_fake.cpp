@@ -1,5 +1,7 @@
 #include "app/forwarder_backend.hpp"
 
+#include "app/forwarder.hpp"
+
 #include <switch.h>
 
 #include <chrono>
@@ -20,7 +22,7 @@ namespace {
 //   MIL_HUB_FAKE_FORWARDER=fail        (simula falha do instalador)
 //   MIL_HUB_FAKE_FORWARDER=unavailable (simula console/ambiente sem suporte)
 //   MIL_HUB_FAKE_FORWARDER_TITLE_ID    (hex opcional, padrão 01004D494C481000)
-//   MIL_HUB_FAKE_FORWARDER_VERSION     (versão gravada no NACP simulado, padrão 1)
+//   MIL_HUB_FAKE_FORWARDER_VERSION     (versão gravada no NACP simulado, padrão: a do forwarder.json)
 std::string FakeMode() {
     const char* env = std::getenv("MIL_HUB_FAKE_FORWARDER");
     return env ? std::string(env) : "ok";
@@ -33,7 +35,7 @@ std::uint64_t FakeTitleId() {
 
 std::string FakeDisplayVersion() {
     const char* env = std::getenv("MIL_HUB_FAKE_FORWARDER_VERSION");
-    return env && *env ? std::string(env) : "1";
+    return env && *env ? std::string(env) : std::to_string(Query().bundledVersion);
 }
 
 class FakeForwarderBackend final : public Backend {
