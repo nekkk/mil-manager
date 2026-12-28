@@ -74,3 +74,13 @@ projeto implementa.
 
 Ordem sugerida: primeiro o item 1 (não depende de sigpatches e resolve a
 distribuição), depois o item 2.
+
+## Visual "Menu de jogo" — IMPLEMENTADO
+
+- **Código:** desenho em `hub/src/views/comic.*`, cores e tema em `theme.*`.
+- **Tema:** segue o console; tocar na lâmpada do topo ou apertar o analógico direito
+  alterna (função escondida, sem aviso na tela, de propósito).
+- **Navegação:** pelo menu inicial (B volta a ele). L/R não trocam mais de página;
+  ZL/ZR trocam a ordenação das listas.
+- **Trapaças e saves:** abrem em "Possuídos"; mostram o ícone (do console ou do
+  índice) e depois a capa. O build do jogo é procurado ao abrir os detalhes.
