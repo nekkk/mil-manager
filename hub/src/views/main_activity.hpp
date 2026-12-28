@@ -58,7 +58,6 @@ private:
     brls::View* buildMessage(const std::string& title, const std::string& text);
     void refreshStatus();
     void refreshDownloadsPage();
-    void cyclePage(int delta);
 
     brls::Box* root_ = nullptr;
     brls::Box* content_ = nullptr;

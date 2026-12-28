@@ -266,10 +266,10 @@ std::string EntrySubtitle(const mil::CatalogEntry& entry) {
 }
 
 void ShowEntryArt(ArtView* art, const mil::CatalogEntry& entry) {
-    const bool localIcon = !entry.iconUrl.empty() && entry.iconUrl.rfind("http", 0) != 0;
-    if (localIcon) {
-        // Ícone do jogo instalado: já está no cartão e aparece mesmo se o servidor da
-        // capa não responder (muitos consoles bloqueiam os endereços da Nintendo).
+    const bool extra = entry.section == mil::ContentSection::Cheats || entry.section == mil::ContentSection::SaveGames;
+    if (extra && !entry.iconUrl.empty() && entry.iconUrl != entry.coverUrl) {
+        // Trapaças e saves: primeiro o ícone (do próprio console, se o jogo está nele),
+        // que fica na tela se a capa não carregar.
         art->show(entry.iconUrl, entry.coverUrl, true);
     } else if (entry.cardUrl.empty() && entry.coverUrl.empty()) {
         art->show(!entry.iconUrl.empty() ? entry.iconUrl : entry.thumbnailUrl, "", true);
