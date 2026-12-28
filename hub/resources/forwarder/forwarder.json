@@ -1,7 +1,7 @@
 {
-  "forwarderVersion": 1,
+  "forwarderVersion": 2,
   "titleId": "01004D494C481000",
   "nroPath": "sdmc:/switch/mil_hub/mil_hub.nro",
-  "sha256": "6ea4f1387ace7f910f477dfff59f1997378c234e652a4c25ed197ae09550fa2b",
-  "size": 345816
+  "sha256": "5e22680abd763da8f6edfbada9df22cc6bae0d15f659dce76cb889a5c9376a28",
+  "size": 394968
 }
