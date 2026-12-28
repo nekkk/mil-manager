@@ -13,7 +13,7 @@ include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
 
 project(mil_hub)
 set(VERSION_MAJOR "2")
-set(VERSION_MINOR "0")
+set(VERSION_MINOR "1")
 set(VERSION_ALTER "0")
 set(VERSION_BUILD "0")
 set(PACKAGE_NAME "uk.morenogroup.milhub")

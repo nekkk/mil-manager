@@ -158,7 +158,7 @@ jobs:
           json.dump({
               "channel": "next",
               "build": int(os.environ["GITHUB_RUN_NUMBER"]),
-              "version": "2.0.0",
+              "version": "2.1.0",
               "commit": os.environ["GITHUB_SHA"][:7],
               "nroUrl": "https://github.com/${{ github.repository }}/releases/download/hub-next/mil_hub.nro",
               "sha256": hashlib.sha256(data).hexdigest(),
