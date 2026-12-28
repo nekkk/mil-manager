@@ -54,9 +54,9 @@ APP=$!
 sleep 4
 WID=$(xdotool search --name "MIL Hub|Gerenciador" | head -1)
 sleep 18; shot "11-cheats-todos"
-for i in 1 2 3; do key Down; sleep 2.5; shot "11-cheats-todos-$i"; done
+for i in 1 2 3 4 5 6; do key Down; sleep 2.5; shot "11-cheats-todos-$i"; done
 stop_app
-echo "Imagens da lista completa:"; grep "imagem " "$OUT/hub-todos.log"
+echo "Imagens da lista completa:"; cp "sdmc:/switch/mil_hub/hub.log" "$OUT/hub-todos.log"; grep "imagem " "$OUT/hub-todos.log"
 
 # Aba Sobre (inclui o bloco do instalador embutido do atalho com backend fake).
 MIL_HUB_START_PAGE=about MIL_SIM_INSTALLED="$ROOT/tests/sim/installed-sample.json" dbus-run-session -- ./mil_hub >> "$OUT/hub.log" 2>&1 &
